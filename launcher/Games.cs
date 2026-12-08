@@ -16,12 +16,12 @@ namespace FrameGenAnything
         public string Root;       // the game's folder
         public string ExeHint;    // the program the store starts, if known
         public string LaunchUri;  // how the store starts it; null = start the program itself
-        public string SteamId;
+        public string SteamId, EpicId;
     }
 
     static class Games
     {
-        static string DataDir => Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrameGenAnything")).FullName;
+        public static string DataDir => Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrameGenAnything")).FullName;
         static string ManualFile => Path.Combine(DataDir, "games.txt");
         public static string ComponentsDir => Directory.CreateDirectory(Path.Combine(DataDir, "components")).FullName;
 
@@ -31,7 +31,7 @@ namespace FrameGenAnything
             foreach (var find in new Func<IEnumerable<Game>>[] { Steam, Epic, Gog, Manual })
                 try { all.AddRange(find()); } catch (Exception e) when (!(e is OutOfMemoryException)) { } // one broken store must not hide the others
             return all.Where(g => Directory.Exists(g.Root))
-                .GroupBy(g => (g.Store == "PC" ? g.ExeHint : g.Root).ToLowerInvariant()).Select(g => g.First())
+                .GroupBy(g => (g.Store == "PC" ? g.ExeHint ?? g.Root : g.Root).ToLowerInvariant()).Select(g => g.First())
                 .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
@@ -48,7 +48,7 @@ namespace FrameGenAnything
                     var text = File.ReadAllText(file);
                     string Get(string key) => Regex.Match(text, "\"" + key + "\"\\s+\"([^\"]*)\"").Groups[1].Value;
                     var id = Get("appid");
-                    if (id == "228980" || id == "431960" || Get("name").StartsWith("Proton") || Get("installdir") == "") continue; // not games
+                    if (id == "228980" || id == "431960" || id == "365670" || Get("name").StartsWith("Proton") || Get("installdir") == "") continue; // not games
                     yield return new Game { Name = Get("name"), Store = "Steam", SteamId = id, Root = Path.Combine(apps, "common", Get("installdir")), LaunchUri = "steam://rungameid/" + id };
                 }
         }
@@ -68,7 +68,7 @@ namespace FrameGenAnything
                 var id = Uri.EscapeDataString(Get("CatalogNamespace") + ":" + Get("CatalogItemId") + ":" + Get("AppName"));
                 yield return new Game
                 {
-                    Name = Get("DisplayName"), Store = "Epic", Root = Get("InstallLocation"), LaunchUri = "com.epicgames.launcher://apps/" + id + "?action=launch&silent=true",
+                    Name = Get("DisplayName"), Store = "Epic", EpicId = Get("CatalogItemId"), Root = Get("InstallLocation"), LaunchUri = "com.epicgames.launcher://apps/" + id + "?action=launch&silent=true",
                     ExeHint = Get("LaunchExecutable") == "" ? null : Path.Combine(Get("InstallLocation"), Get("LaunchExecutable").Replace('/', '\\'))
                 };
             }
@@ -86,15 +86,23 @@ namespace FrameGenAnything
             }
         }
 
-        static IEnumerable<Game> Manual() => File.Exists(ManualFile) ? File.ReadAllLines(ManualFile).Where(File.Exists).Select(FromExe) : Enumerable.Empty<Game>();
+        static IEnumerable<Game> Manual() => File.Exists(ManualFile) ? File.ReadAllLines(ManualFile).Where(p => File.Exists(p) || Directory.Exists(p)).Select(FromPath) : Enumerable.Empty<Game>();
 
-        static Game FromExe(string exe) => new Game { Name = Path.GetFileNameWithoutExtension(exe), Store = "PC", Root = Path.GetDirectoryName(exe), ExeHint = exe };
+        // A program, or a whole folder whose program we look for ourselves.
+        static Game FromPath(string path) => Directory.Exists(path) ? new Game { Name = Path.GetFileName(path), Store = "PC", Root = path }
+            : new Game { Name = Path.GetFileNameWithoutExtension(path), Store = "PC", Root = Path.GetDirectoryName(path), ExeHint = path };
 
-        public static Game Add(string exe)
+        public static Game Add(string path)
         {
             var known = File.Exists(ManualFile) ? File.ReadAllLines(ManualFile) : new string[0];
-            if (!known.Contains(exe, StringComparer.OrdinalIgnoreCase)) File.AppendAllLines(ManualFile, new[] { exe });
-            return FromExe(exe);
+            if (!known.Contains(path, StringComparer.OrdinalIgnoreCase)) File.AppendAllLines(ManualFile, new[] { path });
+            return FromPath(path);
+        }
+
+        /// <summary>Takes a game added by hand off the list. Its files stay.</summary>
+        public static void Forget(Game g)
+        {
+            if (File.Exists(ManualFile)) File.WriteAllLines(ManualFile, File.ReadAllLines(ManualFile).Where(l => !l.Equals(g.ExeHint ?? g.Root, StringComparison.OrdinalIgnoreCase)).ToArray());
         }
 
         public static IEnumerable<string> Files(string dir, int depth, Func<string, bool> keep)
@@ -116,7 +124,7 @@ namespace FrameGenAnything
         /// <summary>Programs that could be the game, best guess first.</summary>
         public static List<Target> Candidates(Game game)
         {
-            if (game.Store == "PC") return new List<Target> { Target.Read(game.ExeHint) };
+            if (game.Store == "PC" && game.ExeHint != null) return new List<Target> { Target.Read(game.ExeHint) };
             return Files(game.Root, 5, f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !NotTheGame.IsMatch(Path.GetFileName(f)))
                 .OrderByDescending(f => new FileInfo(f).Length).Take(12).Select(Target.Read)
                 .OrderByDescending(t => t.Api != Api.None)

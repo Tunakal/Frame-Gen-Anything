@@ -39,6 +39,11 @@ namespace FrameGenAnything
                 if (File.Exists(unity)) found.UnionWith(Mentions(unity));
                 if (found.Count == 0) // loaded by name at run time. A weak hint: 64-bit programs often just mention DirectX 9
                     found.UnionWith(Mentions(exe).Where(x => !t.Is64 || x != "d3d9.dll"));
+                if (t.Is64 && found.SetEquals(new[] { "d3d9.dll" })) // Red Dead Redemption 2 imports DirectX 9 but draws with 12 or Vulkan
+                {
+                    var newer = Mentions(exe).Where(x => x == "d3d12.dll" || x == "vulkan-1.dll").ToList();
+                    if (newer.Count > 0) found = new HashSet<string>(newer);
+                }
                 t.Found = string.Join(", ", found.OrderBy(x => x).Select(x => x.Replace(".dll", "")));
                 t.Api = found.Contains("d3d11.dll") ? Api.D3D11 : found.Contains("d3d9.dll") ? Api.D3D9
                     : found.Contains("d3d12.dll") || found.Contains("vulkan-1.dll") || found.Contains("opengl32.dll") || t.Is64 ? Api.None

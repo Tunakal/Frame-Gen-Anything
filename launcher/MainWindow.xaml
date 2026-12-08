@@ -1,83 +1,264 @@
 <Window x:Class="FrameGenAnything.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Frame Gen Anything" Width="1000" Height="640" MinWidth="760" MinHeight="520" WindowStartupLocation="CenterScreen"
-        Background="#14161B" Foreground="#E8EAF0" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        Title="Frame Gen Anything" Width="1312" Height="820" MinWidth="960" MinHeight="600" WindowStartupLocation="CenterScreen" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop" PreviewKeyDown="OnKey"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
+  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="60" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" ResizeBorderThickness="6"/></WindowChrome.WindowChrome>
   <Window.Resources>
-    <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
-    <Style TargetType="Button">
-      <Setter Property="Foreground" Value="#E8EAF0"/><Setter Property="Background" Value="#2A2E38"/><Setter Property="Padding" Value="18,9"/><Setter Property="Margin" Value="0,0,10,0"/>
-      <Setter Property="Template"><Setter.Value>
-        <ControlTemplate TargetType="Button">
-          <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}" BorderThickness="2" BorderBrush="Transparent">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#9DB8FF"/></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="#3B5BDB"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style x:Key="Label" TargetType="TextBlock"><Setter Property="Foreground" Value="#A3A9B8"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Margin" Value="0,16,0,5"/></Style>
-    <Style TargetType="ListBoxItem">
-      <Setter Property="Padding" Value="12,8"/><Setter Property="Foreground" Value="#E8EAF0"/>
-      <Setter Property="Template"><Setter.Value>
-        <ControlTemplate TargetType="ListBoxItem">
-          <Border x:Name="b" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}" Margin="0,1"><ContentPresenter/></Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#22262F"/></Trigger>
-            <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#2C3550"/></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate></Setter.Value></Setter>
-    </Style>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Style.xaml"/></ResourceDictionary.MergedDictionaries>
+      <DataTemplate x:Key="GameCard"><Button Style="{StaticResource GameButton}" Click="OnCard"/></DataTemplate>
+      <ItemsPanelTemplate x:Key="Wrap"><WrapPanel/></ItemsPanelTemplate>
+    </ResourceDictionary>
   </Window.Resources>
-  <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="310"/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Border Background="#1A1D24">
-      <DockPanel Margin="14">
-        <TextBlock DockPanel.Dock="Top" x:Name="SearchLabel" Style="{StaticResource Label}" Margin="2,0,0,5"/>
-        <TextBox DockPanel.Dock="Top" x:Name="Search" Background="#242832" Foreground="#E8EAF0" CaretBrush="White" BorderBrush="#363B47" Padding="8,7" Margin="0,0,0,10" TextChanged="OnSearch"/>
-        <Button DockPanel.Dock="Bottom" x:Name="AddButton" Click="OnAdd" Margin="0,10,0,0"/>
-        <ListBox x:Name="List" Background="Transparent" BorderThickness="0" SelectionChanged="OnSelect" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-          <ListBox.ItemTemplate><DataTemplate>
+  <Grid x:Name="Root">
+    <Ellipse Width="900" Height="620" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-260,0,0,-330" IsHitTestVisible="False" Fill="{DynamicResource Glow}"/>
+    <Grid x:Name="Shell">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="248"/><ColumnDefinition/></Grid.ColumnDefinitions>
+
+      <!-- Side bar -->
+      <Border Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" CornerRadius="0,20,20,0">
+        <DockPanel Margin="14,24,14,14">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,0,0,30">
+            <!-- Two real frames and the one in between -->
+            <Canvas Width="52" Height="44" Margin="0,0,13,0">
+              <Rectangle Width="30" Height="30" RadiusX="7" RadiusY="7" Stroke="{DynamicResource Muted}" StrokeThickness="2" Canvas.Left="0" Canvas.Top="0"/>
+              <Rectangle Width="30" Height="30" RadiusX="7" RadiusY="7" Stroke="{DynamicResource Muted}" StrokeThickness="2" Canvas.Left="20" Canvas.Top="14"/>
+              <Rectangle Width="30" Height="30" RadiusX="7" RadiusY="7" Fill="{DynamicResource Accent}" Canvas.Left="10" Canvas.Top="7"/>
+            </Canvas>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="FRAME GEN" FontSize="20" FontWeight="Bold"/>
+              <TextBlock Text="ANYTHING" FontSize="14" Foreground="{DynamicResource Muted}"/>
+            </StackPanel>
+          </StackPanel>
+          <Border DockPanel.Dock="Bottom" Style="{StaticResource Panel}" Padding="16,14">
             <StackPanel>
-              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
-              <TextBlock Text="{Binding Store}" FontSize="12" Foreground="#A3A9B8"/>
+              <DockPanel>
+                <Ellipse x:Name="SideDot" Width="9" Height="9" Margin="0,2,9,0"/>
+                <TextBlock x:Name="SideStatus" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock x:Name="SideVersion" Style="{StaticResource MutedText}" FontSize="12" Margin="0,6,0,10"/>
+              <ProgressBar x:Name="SideBar" Height="4" Maximum="1" BorderThickness="0" Background="{DynamicResource Input}" Foreground="{DynamicResource Accent}"/>
             </StackPanel>
-          </DataTemplate></ListBox.ItemTemplate>
-        </ListBox>
+          </Border>
+          <StackPanel>
+            <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="{DynamicResource t.home}" Checked="OnNav"/>
+            <RadioButton x:Name="NavGames" Style="{StaticResource Nav}" Tag="&#xE7FC;" Content="{DynamicResource t.games}" Checked="OnNav"/>
+            <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" Tag="&#xE81C;" Content="{DynamicResource t.history}" Checked="OnNav"/>
+            <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="&#xE713;" Content="{DynamicResource t.settings}" Checked="OnNav"/>
+            <RadioButton x:Name="NavAbout" Style="{StaticResource Nav}" Tag="&#xE946;" Content="{DynamicResource t.about}" Checked="OnNav"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <DockPanel Grid.Column="1">
+        <!-- Title bar -->
+        <DockPanel DockPanel.Dock="Top" Height="60" LastChildFill="False">
+          <Button DockPanel.Dock="Right" x:Name="CloseButton" Style="{StaticResource TitleButton}" Content="&#xE8BB;" Click="OnClose" Margin="0,0,10,0" AutomationProperties.Name="Close"/>
+          <Button DockPanel.Dock="Right" x:Name="MaxButton" Style="{StaticResource TitleButton}" Content="&#xE922;" Click="OnMax" AutomationProperties.Name="Maximize"/>
+          <Button DockPanel.Dock="Right" Style="{StaticResource TitleButton}" Content="&#xE921;" Click="OnMin" AutomationProperties.Name="Minimize"/>
+          <ComboBox DockPanel.Dock="Right" x:Name="LanguageBox" Width="82" Height="40" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" SelectionChanged="OnLanguage" AutomationProperties.Name="Language"/>
+          <Button DockPanel.Dock="Right" x:Name="ThemeButton" Width="42" Height="40" Padding="0" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" Click="OnTheme" FontFamily="{StaticResource Icons}" FontSize="16" ToolTip="{DynamicResource t.theme}" AutomationProperties.Name="{DynamicResource t.theme}"/>
+        </DockPanel>
+
+        <Grid>
+          <!-- Home -->
+          <ScrollViewer x:Name="PageHome" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="28,4,22,28">
+              <Border Style="{StaticResource Panel}" x:Name="DropZone" Padding="20,34" Margin="0,0,0,26">
+                <StackPanel HorizontalAlignment="Center">
+                  <Grid Width="92" Height="92"><Ellipse Fill="{DynamicResource Input}" Stroke="{DynamicResource Line}"/><TextBlock Text="&#xE8B7;" Style="{StaticResource Icon}" FontSize="36" Foreground="{DynamicResource Accent}"/></Grid>
+                  <TextBlock Text="{DynamicResource t.drop}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,0"/>
+                  <TextBlock Text="{DynamicResource t.dropNote}" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,6,0,18"/>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button Style="{StaticResource Soft}" Content="{DynamicResource t.browse}" Click="OnAddFolder" Margin="0,0,10,0"/>
+                    <Button Content="{DynamicResource t.add}" Click="OnAdd"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <DockPanel Margin="2,0,0,14">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="{DynamicResource t.viewAll}" Click="OnViewAll" Padding="12,7"/>
+                <TextBlock Text="{DynamicResource t.yourGames}" Style="{StaticResource H1}"/>
+              </DockPanel>
+              <ItemsControl x:Name="Recent" ItemTemplate="{StaticResource GameCard}" ItemsPanel="{StaticResource Wrap}" Focusable="False"/>
+              <DockPanel Margin="2,10,0,14">
+                <Button DockPanel.Dock="Right" Content="{DynamicResource t.clear}" Click="OnClearLog" Padding="14,7"/>
+                <Button DockPanel.Dock="Right" Content="{DynamicResource t.copy}" Click="OnCopyLog" Padding="14,7" Margin="0,0,8,0"/>
+                <TextBlock Text="{DynamicResource t.log}" Style="{StaticResource H1}"/>
+              </DockPanel>
+              <Border Style="{StaticResource Panel}" Padding="18,14">
+                <ItemsControl x:Name="Log" MinHeight="20" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate>
+                  <DockPanel Margin="0,3"><TextBlock Text="{Binding Time}" FontFamily="Consolas" Foreground="{DynamicResource Muted}" Margin="0,0,14,0"/><TextBlock Text="{Binding Text}"/></DockPanel>
+                </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Games -->
+          <DockPanel x:Name="PageGames" Visibility="Collapsed">
+            <StackPanel DockPanel.Dock="Top" Margin="28,4,32,16">
+              <DockPanel Margin="0,0,0,16">
+                <Button DockPanel.Dock="Right" x:Name="RescanButton" Style="{StaticResource Soft}" Content="{DynamicResource t.rescan}" Click="OnRescan"/>
+                <Button DockPanel.Dock="Right" Content="{DynamicResource t.addFolder}" Click="OnAddFolder" Margin="0,0,10,0"/>
+                <Button DockPanel.Dock="Right" Content="{DynamicResource t.add}" Click="OnAdd" Margin="0,0,10,0"/>
+                <TextBlock Text="{DynamicResource t.games}" Style="{StaticResource H1}" Margin="2,0,12,0"/>
+                <TextBlock x:Name="Shown" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+              </DockPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="190"/><ColumnDefinition Width="190"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,12,0"><TextBlock Text="{DynamicResource t.search}" Style="{StaticResource Label}"/><TextBox x:Name="Search" Tag="{DynamicResource t.searchHint}" TextChanged="OnFilter" AutomationProperties.Name="{DynamicResource t.search}"/></StackPanel>
+                <StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock Text="{DynamicResource t.api}" Style="{StaticResource Label}"/><ComboBox x:Name="ApiFilter" SelectionChanged="OnFilter" AutomationProperties.Name="{DynamicResource t.api}"/></StackPanel>
+                <StackPanel Grid.Column="2" Margin="0,0,12,0"><TextBlock Text="{DynamicResource t.status}" Style="{StaticResource Label}"/><ComboBox x:Name="StateFilter" SelectionChanged="OnFilter" AutomationProperties.Name="{DynamicResource t.status}"/></StackPanel>
+                <Button Grid.Column="3" x:Name="ClearFilters" Content="{DynamicResource t.clear}" Click="OnClearFilters" Height="42" VerticalAlignment="Bottom"/>
+              </Grid>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="28,4,4,20">
+                <TextBlock x:Name="NoGames" Text="{DynamicResource t.noGames}" Style="{StaticResource MutedText}" Margin="2,30" Visibility="Collapsed"/>
+                <ItemsControl x:Name="Groups" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate>
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="2,0,0,12">
+                      <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Margin="0,0,10,0"/><TextBlock Text="{Binding Items.Count}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource GameCard}" ItemsPanel="{StaticResource Wrap}" Margin="0,0,0,10" Focusable="False"/>
+                  </StackPanel>
+                </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+
+          <!-- One game -->
+          <ScrollViewer x:Name="PageDetail" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+            <StackPanel Margin="28,4,22,28">
+              <Grid>
+                <Border CornerRadius="16" Height="250" VerticalAlignment="Top" Background="{DynamicResource Card}"/>
+                <Border CornerRadius="16" Height="250" VerticalAlignment="Top"><Border.Background><ImageBrush x:Name="Hero" Stretch="UniformToFill" AlignmentY="Top"/></Border.Background></Border>
+                <Border Height="251" VerticalAlignment="Top" Background="{DynamicResource Fade}"/>
+                <Button Content="{DynamicResource t.back}" x:Name="BackButton" Click="OnBack" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14" Padding="14,8"/>
+                <Grid Margin="24,150,10,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <Border Width="136" Height="194" CornerRadius="12" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,22,0" VerticalAlignment="Top">
+                    <Grid>
+                      <TextBlock x:Name="DetailInitial" FontSize="60" FontWeight="Bold" Foreground="{DynamicResource Line}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <Border CornerRadius="11"><Border.Background><ImageBrush x:Name="DetailPoster" Stretch="UniformToFill"/></Border.Background></Border>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Bottom">
+                    <TextBlock x:Name="GameName" FontSize="27" FontWeight="SemiBold"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,7,0,0"><Ellipse x:Name="Dot" Width="9" Height="9" Margin="0,2,8,0"/><TextBlock x:Name="Status" FontWeight="SemiBold"/></StackPanel>
+                    <TextBlock x:Name="GamePath" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,4"/>
+                  </StackPanel>
+                </Grid>
+              </Grid>
+              <TextBlock x:Name="Loading" Text="{DynamicResource t.loading}" Style="{StaticResource MutedText}" Margin="2,26,0,0"/>
+              <StackPanel x:Name="DetailBody" Margin="0,22,0,0">
+                <Border x:Name="WhyBox" Background="{DynamicResource WarnSoft}" BorderBrush="{DynamicResource Warn}" BorderThickness="1" CornerRadius="12" Padding="16,13" Margin="0,0,0,18"><TextBlock x:Name="Why"/></Border>
+                <StackPanel x:Name="Options">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel><TextBlock Text="{DynamicResource t.program}" Style="{StaticResource Label}"/><ComboBox x:Name="Program" SelectionChanged="OnProgram" AutomationProperties.Name="{DynamicResource t.program}"/></StackPanel>
+                    <StackPanel Grid.Column="2"><TextBlock Text="{DynamicResource t.api}" Style="{StaticResource Label}"/><ComboBox x:Name="ApiBox" SelectionChanged="OnApi" AutomationProperties.Name="{DynamicResource t.api}"/></StackPanel>
+                  </Grid>
+                  <StackPanel x:Name="FpsPanel" Margin="0,16,0,0">
+                    <TextBlock Text="{DynamicResource t.fps}" Style="{StaticResource Label}"/>
+                    <ComboBox x:Name="Fps" SelectionChanged="OnFps" AutomationProperties.Name="{DynamicResource t.fps}"/>
+                    <TextBlock Text="{DynamicResource t.fpsNote}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="2,6,0,0"/>
+                  </StackPanel>
+                  <WrapPanel Margin="0,22,0,0">
+                    <Button x:Name="PlayButton" Style="{StaticResource Primary}" Content="{DynamicResource t.play}" Click="OnPlay" Margin="0,0,10,8" MinWidth="120"/>
+                    <Button x:Name="InstallButton" Click="OnInstall" Margin="0,0,10,8" MinWidth="120"/>
+                    <Button x:Name="UninstallButton" Content="{DynamicResource t.uninstall}" Click="OnUninstall" Margin="0,0,10,8"/>
+                    <Button Content="{DynamicResource t.openFolder}" Click="OnOpenFolder" Margin="0,0,10,8"/>
+                  </WrapPanel>
+                </StackPanel>
+                <TextBlock x:Name="Message" Margin="2,6,0,0"/>
+                <Border x:Name="KeysBox" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="16,13" Margin="0,14,0,0"><TextBlock Text="{DynamicResource t.keys}" LineHeight="23"/></Border>
+                <Button x:Name="ForgetButton" Style="{StaticResource Flat}" Content="{DynamicResource t.forget}" Click="OnForget" HorizontalAlignment="Left" Margin="0,14,0,0"/>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- History -->
+          <DockPanel x:Name="PageHistory" Margin="28,4,32,28" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top" Margin="2,0,0,16">
+              <Button DockPanel.Dock="Right" Content="{DynamicResource t.copy}" Click="OnCopyHistory"/>
+              <TextBlock Text="{DynamicResource t.history}" Style="{StaticResource H1}"/>
+            </DockPanel>
+            <Border Style="{StaticResource Panel}" Padding="20,4" VerticalAlignment="Top">
+              <Grid>
+                <TextBlock x:Name="NoHistory" Text="{DynamicResource t.noHistory}" Style="{StaticResource MutedText}" Margin="0,18"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="HistoryList" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate>
+                  <Border Style="{StaticResource Row}">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="16,0,8,0"/>
+                      <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15"/>
+                          <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="9,2" Margin="12,0,0,0"><TextBlock Text="{Binding ActionText}" FontSize="12" Foreground="{DynamicResource Muted}"/></Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Folder}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,4,0,0"/>
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" FontSize="12.5"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+              </Grid>
+            </Border>
+          </DockPanel>
+
+          <!-- Settings -->
+          <ScrollViewer x:Name="PageSettings" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+            <StackPanel Margin="28,4,22,28">
+              <TextBlock Text="{DynamicResource t.settings}" Style="{StaticResource H1}" Margin="2,9,0,21"/>
+              <Border Style="{StaticResource Panel}" Padding="24,8">
+                <StackPanel>
+                  <Border Style="{StaticResource Row}"><DockPanel>
+                    <CheckBox DockPanel.Dock="Right" x:Name="GroupSwitch" Style="{StaticResource Switch}" Click="OnGroup" AutomationProperties.Name="{DynamicResource t.group}"/>
+                    <StackPanel><TextBlock Text="{DynamicResource t.group}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource t.groupNote}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,3,0,0"/></StackPanel>
+                  </DockPanel></Border>
+                  <Border Style="{StaticResource Row}"><DockPanel>
+                    <CheckBox DockPanel.Dock="Right" x:Name="HideSwitch" Style="{StaticResource Switch}" Click="OnHide" AutomationProperties.Name="{DynamicResource t.hide}"/>
+                    <StackPanel><TextBlock Text="{DynamicResource t.hide}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource t.hideNote}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,3,0,0"/></StackPanel>
+                  </DockPanel></Border>
+                  <Border Style="{StaticResource Row}"><DockPanel>
+                    <CheckBox DockPanel.Dock="Right" x:Name="CoverSwitch" Style="{StaticResource Switch}" Click="OnCovers" AutomationProperties.Name="{DynamicResource t.covers}"/>
+                    <StackPanel><TextBlock Text="{DynamicResource t.covers}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource t.coversNote}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,3,0,0"/></StackPanel>
+                  </DockPanel></Border>
+                  <Border Style="{StaticResource Row}" BorderThickness="0"><DockPanel>
+                    <Button DockPanel.Dock="Right" Content="{DynamicResource t.open}" Click="OnOpenData" VerticalAlignment="Center"/>
+                    <StackPanel><TextBlock Text="{DynamicResource t.data}" FontWeight="SemiBold"/><TextBlock x:Name="DataPath" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,3,0,0"/></StackPanel>
+                  </DockPanel></Border>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- About -->
+          <StackPanel x:Name="PageAbout" Margin="28,4,32,28" Visibility="Collapsed">
+            <TextBlock Text="{DynamicResource t.about}" Style="{StaticResource H1}" Margin="2,9,0,21"/>
+            <Border Style="{StaticResource Panel}" Padding="24,20">
+              <StackPanel>
+                <TextBlock x:Name="AboutName" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock Text="{DynamicResource t.aboutText}" Margin="0,8,0,0"/>
+                <TextBlock Text="{DynamicResource t.credits}" Style="{StaticResource MutedText}" Margin="0,12,0,18" LineHeight="22"/>
+                <Button Content="GitHub" Click="OnGitHub" HorizontalAlignment="Left"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
       </DockPanel>
-    </Border>
-    <Grid Grid.Column="1" Margin="34,28">
-      <TextBlock x:Name="Hint" Foreground="#A3A9B8" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-      <ScrollViewer x:Name="Detail" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+    </Grid>
+
+    <!-- Question -->
+    <Grid x:Name="Modal" Background="#B3000000" Visibility="Collapsed">
+      <Border Style="{StaticResource Panel}" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,24">
         <StackPanel>
-          <TextBlock x:Name="GameName" FontSize="26" FontWeight="SemiBold"/>
-          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-            <Ellipse x:Name="Dot" Width="10" Height="10" Margin="0,2,8,0"/>
-            <TextBlock x:Name="Status" FontWeight="SemiBold"/>
+          <TextBlock x:Name="ModalTitle" FontSize="19" FontWeight="SemiBold"/>
+          <TextBlock x:Name="ModalText" Margin="0,12,0,22" LineHeight="21"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="{DynamicResource t.cancel}" Click="OnModalCancel" Margin="0,0,10,0"/>
+            <Button x:Name="ModalOk" Style="{StaticResource Primary}" Content="{DynamicResource t.install}" Click="OnModalOk" MinWidth="110"/>
           </StackPanel>
-          <TextBlock x:Name="Why" Foreground="#C9CEDA" Margin="0,8,0,0"/>
-          <StackPanel x:Name="Options">
-            <TextBlock x:Name="ProgramLabel" Style="{StaticResource Label}"/>
-            <ComboBox x:Name="Program" Padding="8,6" MaxWidth="460" HorizontalAlignment="Left" MinWidth="320" Foreground="Black" SelectionChanged="OnProgram"/>
-            <TextBlock x:Name="ApiLabel" Style="{StaticResource Label}"/>
-            <ComboBox x:Name="ApiBox" Padding="8,6" MinWidth="320" HorizontalAlignment="Left" Foreground="Black" SelectionChanged="OnApi"/>
-            <StackPanel x:Name="FpsPanel">
-              <TextBlock x:Name="FpsLabel" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="Fps" Padding="8,6" MinWidth="320" HorizontalAlignment="Left" Foreground="Black" SelectionChanged="OnFps"/>
-              <TextBlock x:Name="FpsNote" Foreground="#A3A9B8" FontSize="12.5" Margin="0,5,0,0"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,26,0,0">
-              <Button x:Name="PlayButton" Style="{StaticResource Primary}" Click="OnPlay"/>
-              <Button x:Name="InstallButton" Style="{StaticResource Primary}" Click="OnInstall"/>
-              <Button x:Name="UninstallButton" Click="OnUninstall"/>
-            </StackPanel>
-            <TextBlock x:Name="Keys" Foreground="#A3A9B8" Margin="0,24,0,0" LineHeight="22"/>
-          </StackPanel>
-          <TextBlock x:Name="Message" Margin="0,18,0,0"/>
         </StackPanel>
-      </ScrollViewer>
+      </Border>
     </Grid>
   </Grid>
 </Window>

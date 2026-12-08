@@ -1,88 +1,370 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace FrameGenAnything
 {
+    public enum State { Scanning, Ready, Installed, Unsupported, Blocked }
+
+    /// <summary>A game as the window shows it.</summary>
+    public class Card : INotifyPropertyChanged
+    {
+        public readonly Game Game;
+        public string Risk;       // why it is blocked
+        public string Error;
+        public List<Target> Targets = new List<Target>();
+        Task scan;
+
+        public Card(Game g) { Game = g; }
+
+        public string Name => Game.Name;
+        public string Initial => Name.Substring(0, Math.Min(1, Name.Length)).ToUpper(CultureInfo.CurrentCulture);
+        public ImageSource Poster { get; set; }
+        public State State { get; private set; } = State.Scanning;
+        public string StateText => T.Get(State == State.Scanning ? "scanning" : State == State.Ready ? "canInstall" : State == State.Installed ? "installed" : State == State.Blocked ? "blockedShort" : "unsupported");
+        public Target Best => Targets.FirstOrDefault(t => Installer.IsInstalled(t.Exe)) ?? Targets.FirstOrDefault();
+        public Api Api => Targets.Count == 0 ? Api.None : Best.Api;
+        public string ApiText
+        {
+            get
+            {
+                if (Targets.Count == 0) return "";
+                if (Api != Api.None) return Target.ApiName(Api);
+                var f = Best.Found;
+                return f.Contains("d3d12") ? "DirectX 12" : f.Contains("vulkan") ? "Vulkan" : f.Contains("opengl") ? "OpenGL" : "";
+            }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+        public void Changed() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+
+        /// <summary>Looks into the game's files, once.</summary>
+        public Task Scan() => scan ?? (scan = DoScan());
+
+        async Task DoScan()
+        {
+            try
+            {
+                var r = await Task.Run(() => { var risk = Games.BanRisk(Game); return Tuple.Create(risk, risk != null ? new List<Target>() : Games.Candidates(Game)); });
+                Risk = r.Item1; Targets = r.Item2;
+            }
+            catch (Exception e) when (!(e is OutOfMemoryException)) { Error = e.Message; }
+            Refresh();
+        }
+
+        public void Refresh()
+        {
+            State = Risk != null ? State.Blocked : Targets.Any(t => Installer.IsInstalled(t.Exe)) ? State.Installed : Api != Api.None ? State.Ready : State.Unsupported;
+            Changed();
+        }
+    }
+
     public partial class MainWindow : Window
     {
-        static readonly Brush Good = new SolidColorBrush(Color.FromRgb(0x4C, 0xD1, 0x7E)), Bad = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x80)),
-            Warn = new SolidColorBrush(Color.FromRgb(0xF2, 0xC1, 0x4E)), Plain = new SolidColorBrush(Color.FromRgb(0x8A, 0x91, 0xA3));
         static readonly string[] Rates = { "30", "40", "60", "72", "82.5", "120", "0" };
+        static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
 
-        List<Game> games = new List<Game>();
-        Game game;
-        string risk;
-        bool filling, busy; // filling: we set the boxes ourselves, not the user
+        List<Card> cards = new List<Card>();
+        Card card;                  // the one whose page is open, or was last
+        FrameworkElement page;
+        RadioButton backTo;
+        bool filling, busy, scanning; // filling: we set the boxes ourselves, not the user
+        TaskCompletionSource<bool> answer;
+        readonly ObservableCollection<LogLine> log = new ObservableCollection<LogLine>();
 
+        public class LogLine { public string Time { get; set; } public string Text { get; set; } }
+        class Group { public string Name { get; set; } public List<Card> Items { get; set; } }
+        class Choice { public string Text; public Func<Card, bool> Fits; public override string ToString() => Text; }
         class ApiItem { public Api Api; public override string ToString() => Target.ApiName(Api); }
-        class FpsItem { public string Value; public override string ToString() => Value == "0" ? T.Get("nocap") : Value + " → " + (double.Parse(Value, System.Globalization.CultureInfo.InvariantCulture) * 2) + " fps"; }
+        class FpsItem { public string Value; public override string ToString() => Value == "0" ? T.Get("nocap") : Value + " → " + (double.Parse(Value, CultureInfo.InvariantCulture) * 2) + " fps"; }
 
         public MainWindow()
         {
+            T.Turkish = Settings.Get("Language", T.Turkish ? "TR" : "EN") == "TR";
+            Look.Apply(Settings.On("Light", false));
+            T.ToResources();
+            filling = true; // no events while the boxes get their first values
             InitializeComponent();
-            SearchLabel.Text = T.Get("search"); AddButton.Content = T.Get("add"); Hint.Text = T.Get("pick");
-            ProgramLabel.Text = T.Get("program"); ApiLabel.Text = T.Get("api"); FpsLabel.Text = T.Get("fps"); FpsNote.Text = T.Get("fpsNote");
-            PlayButton.Content = T.Get("play"); UninstallButton.Content = T.Get("uninstall"); Keys.Text = T.Get("keys");
-            Loaded += async (s, e) => { games = await Task.Run(() => Games.FindAll()); Filter(); };
+            LanguageBox.ItemsSource = new[] { "EN", "TR" };
+            LanguageBox.SelectedItem = T.Turkish ? "TR" : "EN";
+            GroupSwitch.IsChecked = Settings.On("Group", true);
+            HideSwitch.IsChecked = Settings.On("Hide", false);
+            CoverSwitch.IsChecked = Settings.On("Covers", true);
+            SideVersion.Text = "Frame Gen Anything\nv" + Version;
+            AboutName.Text = "Frame Gen Anything " + Version;
+            DataPath.Text = Games.DataDir;
+            Log.ItemsSource = log;
+            FillFilters();
+            ThemeIcon();
+            filling = false;
+            NavHome.IsChecked = true;
+            SideState();
+            StateChanged += (s, e) =>
+            {
+                Root.Margin = new Thickness(WindowState == WindowState.Maximized ? 7 : 0); // Windows lets a maximized window stick out
+                MaxButton.Content = WindowState == WindowState.Maximized ? "" : "";
+            };
+            Loaded += async (s, e) => await LoadGames();
         }
 
-        Target Current => Program.SelectedItem as Target;
+        // ---------------------------------------------------------------- window
+        void OnClose(object sender, RoutedEventArgs e) => Close();
+        void OnMin(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+        void OnMax(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+        void OnKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            if (answer != null) Answer(false);
+            else if (page == PageDetail && !Program.IsDropDownOpen && !ApiBox.IsDropDownOpen && !Fps.IsDropDownOpen) OnBack(null, null);
+            else return;
+            e.Handled = true;
+        }
+
+        void ThemeIcon() => ThemeButton.Content = Settings.On("Light", false) ? "" : "";
+
+        void OnTheme(object sender, RoutedEventArgs e)
+        {
+            var light = !Settings.On("Light", false);
+            Settings.Set("Light", light);
+            Look.Apply(light);
+            ThemeIcon();
+        }
+
+        void OnLanguage(object sender, SelectionChangedEventArgs e)
+        {
+            if (filling) return;
+            T.Turkish = (string)LanguageBox.SelectedItem == "TR";
+            Settings.Set("Language", (string)LanguageBox.SelectedItem);
+            T.ToResources();
+            foreach (var c in cards) c.Changed();
+            FillFilters();
+            Filter();
+            if (page == PageHistory) ShowHistory();
+            Say("", "Muted"); // was in the other language
+            if (page == PageDetail && DetailBody.Visibility == Visibility.Visible) FillKeepApi();
+            SideState();
+        }
+
+        void Go(FrameworkElement to)
+        {
+            page = to;
+            foreach (var p in new FrameworkElement[] { PageHome, PageGames, PageDetail, PageHistory, PageSettings, PageAbout }) p.Visibility = p == to ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void OnNav(object sender, RoutedEventArgs e)
+        {
+            if (sender == NavHistory) ShowHistory();
+            Go(sender == NavHome ? PageHome : sender == NavGames ? PageGames : sender == NavHistory ? (FrameworkElement)PageHistory : sender == NavSettings ? (FrameworkElement)PageSettings : PageAbout);
+        }
+
+        void OnViewAll(object sender, RoutedEventArgs e) => NavGames.IsChecked = true;
+
+        void Note(string text) => log.Insert(0, new LogLine { Time = DateTime.Now.ToString("HH:mm:ss"), Text = text });
+
+        void SideState()
+        {
+            var work = busy || scanning;
+            SideStatus.Text = T.Get(busy ? "working" : scanning ? "scanning" : "idle");
+            SideDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, work ? "Warn" : "Good");
+            SideBar.IsIndeterminate = busy;
+            SideBar.Value = scanning && cards.Count > 0 ? cards.Count(c => c.State != State.Scanning) / (double)cards.Count : scanning ? 0 : 1;
+            RescanButton.IsEnabled = !work;
+        }
+
+        // ---------------------------------------------------------------- list of games
+        async Task LoadGames()
+        {
+            if (scanning) return;
+            scanning = true;
+            SideState();
+            try
+            {
+                var list = (await Task.Run(() => Games.FindAll())).Select(g => new Card(g)).ToList();
+                cards = list;
+                Filter();
+                var covers = LoadCovers(list);
+                foreach (var c in list)
+                {
+                    await c.Scan();
+                    SideState();
+                }
+                Filter();
+                Note(T.Get("found", cards.Count, cards.Select(c => c.Game.Store).Distinct().Count()));
+                await covers;
+            }
+            catch (Exception x) when (!(x is OutOfMemoryException)) { Note(T.Get("error", x.Message)); }
+            scanning = false;
+            SideState();
+        }
+
+        static async Task LoadCovers(List<Card> list)
+        {
+            foreach (var c in list)
+            {
+                c.Poster = await Task.Run(() => Covers.Get(c.Game, false));
+                c.Changed();
+            }
+        }
+
+        void FillFilters()
+        {
+            var was = filling;
+            filling = true;
+            int a = Math.Max(0, ApiFilter.SelectedIndex), s = Math.Max(0, StateFilter.SelectedIndex);
+            ApiFilter.ItemsSource = new[] { new Choice { Text = T.Get("all"), Fits = c => true } }
+                .Concat(new[] { Api.DirectDraw, Api.D3D8, Api.D3D9, Api.D3D11 }.Select(x => new Choice { Text = Target.ApiName(x), Fits = c => c.Api == x }))
+                .Concat(new[] { new Choice { Text = T.Get("other"), Fits = c => c.Api == Api.None } }).ToList();
+            StateFilter.ItemsSource = new[]
+            {
+                new Choice { Text = T.Get("all"), Fits = c => true },
+                new Choice { Text = T.Get("installed"), Fits = c => c.State == State.Installed },
+                new Choice { Text = T.Get("canInstall"), Fits = c => c.State == State.Ready },
+                new Choice { Text = T.Get("unsupported"), Fits = c => c.State == State.Unsupported },
+                new Choice { Text = T.Get("blockedShort"), Fits = c => c.State == State.Blocked },
+            };
+            ApiFilter.SelectedIndex = a; StateFilter.SelectedIndex = s;
+            filling = was;
+        }
 
         void Filter()
         {
-            var keep = game;
-            List.ItemsSource = games.Where(g => g.Name.IndexOf(Search.Text, StringComparison.CurrentCultureIgnoreCase) >= 0).ToList();
-            if (keep != null && List.Items.Contains(keep)) List.SelectedItem = keep;
+            bool Usable(Card c) => c.State != State.Unsupported && c.State != State.Blocked;
+            var hide = HideSwitch.IsChecked == true && StateFilter.SelectedIndex <= 0; // asking for them shows them
+            var api = (Choice)ApiFilter.SelectedItem; var state = (Choice)StateFilter.SelectedItem;
+            var shown = cards.Where(c => c.Name.IndexOf(Search.Text, StringComparison.CurrentCultureIgnoreCase) >= 0 && api.Fits(c) && state.Fits(c) && (!hide || Usable(c))).ToList();
+            string Store(Card c) => c.Game.Store == "PC" ? T.Get("manual") : c.Game.Store;
+            Groups.ItemsSource = GroupSwitch.IsChecked == true
+                ? shown.GroupBy(Store).OrderByDescending(g => g.Count()).Select(g => new Group { Name = g.Key, Items = g.ToList() }).ToList()
+                : shown.Count == 0 ? new List<Group>() : new List<Group> { new Group { Name = T.Get("allGames"), Items = shown } };
+            Shown.Text = T.Get("shown", shown.Count, cards.Count);
+            NoGames.Visibility = shown.Count == 0 && cards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ClearFilters.IsEnabled = Search.Text != "" || ApiFilter.SelectedIndex > 0 || StateFilter.SelectedIndex > 0;
+            Recent.ItemsSource = cards.Where(Usable).OrderByDescending(c => c.State == State.Installed).Take(5).ToList();
         }
 
-        void OnSearch(object sender, TextChangedEventArgs e) => Filter();
+        void OnFilter(object sender, EventArgs e) { if (!filling) Filter(); }
+
+        void OnClearFilters(object sender, RoutedEventArgs e)
+        {
+            filling = true;
+            Search.Text = ""; ApiFilter.SelectedIndex = StateFilter.SelectedIndex = 0;
+            filling = false;
+            Filter();
+        }
+
+        async void OnRescan(object sender, RoutedEventArgs e) { if (!busy) await LoadGames(); }
 
         void OnAdd(object sender, RoutedEventArgs e)
         {
             var d = new Microsoft.Win32.OpenFileDialog { Filter = "*.exe|*.exe" };
-            if (d.ShowDialog(this) != true) return;
-            var g = Games.Add(d.FileName);
-            var known = games.FirstOrDefault(x => x.Store == "PC" && string.Equals(x.ExeHint, g.ExeHint, StringComparison.OrdinalIgnoreCase));
-            if (known == null) games.Add(known = g);
-            Search.Text = "";
-            Filter();
-            List.SelectedItem = known;
-            List.ScrollIntoView(known);
+            if (d.ShowDialog(this) == true) AddPath(d.FileName);
         }
 
-        async void OnSelect(object sender, SelectionChangedEventArgs e)
+        void OnAddFolder(object sender, RoutedEventArgs e)
         {
-            if (!(List.SelectedItem is Game g) || g == game) return;
-            game = g;
-            Detail.Visibility = Visibility.Collapsed;
-            Hint.Visibility = Visibility.Visible;
-            Hint.Text = T.Get("loading");
-            string r = null;
-            List<Target> targets;
-            try
+            using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = T.Get("addFolder"), ShowNewFolderButton = false })
+                if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) AddPath(d.SelectedPath);
+        }
+
+        static string Dropped(DragEventArgs e)
+        {
+            var f = (e.Data.GetData(DataFormats.FileDrop) as string[])?.FirstOrDefault();
+            return f != null && (Directory.Exists(f) || f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) ? f : null;
+        }
+
+        void OnDragOver(object sender, DragEventArgs e)
+        {
+            e.Effects = !busy && answer == null && Dropped(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        void OnDrop(object sender, DragEventArgs e) { if (!busy && answer == null && Dropped(e) is string f) AddPath(f); }
+
+        // A game's folder or program.
+        void AddPath(string path)
+        {
+            if (busy) return;
+            path = path.Length > 3 ? path.TrimEnd('\\') : path;
+            var folder = Directory.Exists(path);
+            if (folder && Path.GetPathRoot(path).TrimEnd('\\').Equals(path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
             {
-                r = await Task.Run(() => Games.BanRisk(g));
-                targets = r != null ? new List<Target>() : await Task.Run(() => Games.Candidates(g));
+                Note(T.Get("wholeDrive")); NavHome.IsChecked = true; Go(PageHome);
+                return;
             }
-            catch (Exception x) { if (game == g) Hint.Text = T.Get("error", x.Message); return; }
-            if (game != g) return; // another game was picked meanwhile
-            risk = r;
-            Hint.Visibility = Visibility.Collapsed;
-            Detail.Visibility = Visibility.Visible;
-            GameName.Text = g.Name;
-            Say("", Plain);
+            bool Same(string a) => a != null && a.TrimEnd('\\').Equals(path, StringComparison.OrdinalIgnoreCase);
+            var known = cards.FirstOrDefault(c => folder ? Same(c.Game.Root) && (c.Game.Store != "PC" || c.Game.ExeHint == null) : c.Game.Store == "PC" && Same(c.Game.ExeHint));
+            if (known == null)
+            {
+                try { cards.Add(known = new Card(Games.Add(path))); }
+                catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { Note(T.Get("error", x.Message)); return; }
+                Note(T.Get("added", known.Name));
+                Filter();
+            }
+            Open(known);
+        }
+
+        void OnForget(object sender, RoutedEventArgs e)
+        {
+            if (busy || card == null) return;
+            Games.Forget(card.Game);
+            cards.Remove(card);
+            Filter();
+            OnBack(null, null);
+        }
+
+        // ---------------------------------------------------------------- one game
+        void OnCard(object sender, RoutedEventArgs e) => Open((Card)((FrameworkElement)sender).DataContext);
+
+        void OnBack(object sender, RoutedEventArgs e)
+        {
+            var nav = backTo ?? NavGames;
+            if (nav.IsChecked == true) OnNav(nav, null); else nav.IsChecked = true;
+        }
+
+        Target Current => Program.SelectedItem as Target;
+
+        async void Open(Card c)
+        {
+            if (busy) return;
+            if (page != PageDetail) backTo = NavHome.IsChecked == true ? NavHome : NavGames;
+            foreach (var n in new[] { NavHome, NavGames, NavHistory, NavSettings, NavAbout }) n.IsChecked = false; // so a click on any of them works
+            card = c;
+            GameName.Text = c.Name; DetailInitial.Text = c.Initial; DetailPoster.ImageSource = c.Poster; Hero.ImageSource = null;
+            GamePath.Text = c.Game.Root;
+            ForgetButton.Visibility = c.Game.Store == "PC" ? Visibility.Visible : Visibility.Collapsed;
+            Status.Text = T.Get("scanning"); Status.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Muted");
+            Loading.Visibility = Visibility.Visible; DetailBody.Visibility = Visibility.Collapsed;
+            PageDetail.ScrollToTop();
+            Go(PageDetail);
+            LoadHero(c);
+            await c.Scan();
+            Filter();
+            if (card != c) return; // another game was picked meanwhile
+            Loading.Visibility = Visibility.Collapsed; DetailBody.Visibility = Visibility.Visible;
+            Say("", "Muted");
             filling = true;
-            Program.ItemsSource = targets;
-            Program.SelectedItem = targets.FirstOrDefault(t => Installer.IsInstalled(t.Exe)) ?? targets.FirstOrDefault();
+            Program.ItemsSource = c.Targets;
+            Program.SelectedItem = c.Best;
             filling = false;
             OnProgram(null, null);
+        }
+
+        async void LoadHero(Card c)
+        {
+            var wide = await Task.Run(() => Covers.Get(c.Game, true));
+            if (card == c) Hero.ImageSource = wide ?? c.Poster;
         }
 
         void OnProgram(object sender, SelectionChangedEventArgs e)
@@ -95,95 +377,158 @@ namespace FrameGenAnything
             if (t != null)
             {
                 var now = Installer.GetSetting(t.Exe, "BaseFps") ?? "60";
-                Fps.ItemsSource = (Rates.Contains(now) ? Rates : Rates.Concat(new[] { now }).Where(v => double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))).Select(v => new FpsItem { Value = v }).ToList();
+                Fps.ItemsSource = (Rates.Contains(now) ? Rates : Rates.Concat(new[] { now }).Where(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _))).Select(v => new FpsItem { Value = v }).ToList();
                 Fps.SelectedItem = Fps.Items.Cast<FpsItem>().FirstOrDefault(v => v.Value == now);
             }
             filling = false;
-            Show();
+            ShowState();
         }
 
-        void OnApi(object sender, SelectionChangedEventArgs e) { if (!filling) Show(); }
-
-        new void Show()
-        {
-            var t = Current;
-            bool here = t != null && Installer.IsInstalled(t.Exe), ok = t != null && ApiBox.SelectedItem != null;
-            Options.Visibility = t != null ? Visibility.Visible : Visibility.Collapsed;
-            FpsPanel.Visibility = PlayButton.Visibility = UninstallButton.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
-            InstallButton.Content = T.Get(here ? "update" : "install");
-            InstallButton.Style = here ? (Style)FindResource(typeof(Button)) : (Style)FindResource("Primary");
-            InstallButton.IsEnabled = ok && !busy;
-            UninstallButton.IsEnabled = PlayButton.IsEnabled = !busy;
-            List.IsEnabled = AddButton.IsEnabled = Options.IsEnabled = !busy;
-            if (risk != null) Set(T.Get("blocked"), Bad, T.Get("blockedWhy", risk));
-            else if (t == null) Set(T.Get("unsupported"), Warn, T.Get("noexe"));
-            else if (here) Set(T.Get("installed"), Good, "");
-            else if (t.Api == Api.None) Set(T.Get("unsupported"), Warn, T.Get("unsupportedWhy", t.Found == "" ? T.Get("nothing") : t.Found));
-            else Set(T.Get("ready"), Plain, "");
-        }
-
-        void Set(string status, Brush color, string why)
-        {
-            Status.Text = status; Status.Foreground = Dot.Fill = color; Why.Text = why;
-            Why.Visibility = why == "" ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        void Say(string text, Brush color) { Message.Text = text; Message.Foreground = color; }
-
-        // Runs slow work off the window's thread; problems become a message.
-        async Task Work(Func<string> work)
-        {
-            busy = true;
-            Say(T.Get("working"), Plain);
-            Show();
-            try { Say(await Task.Run(work), Good); }
-            catch (UserException x) { Say(x.Message, Bad); }
-            catch (Exception x) { Say(T.Get("error", x.Message), Bad); }
-            busy = false;
-            OnProgramKeepApi();
-        }
-
-        void OnProgramKeepApi()
+        void FillKeepApi()
         {
             var api = (ApiBox.SelectedItem as ApiItem)?.Api;
             OnProgram(null, null);
             filling = true;
             if (api != null) ApiBox.SelectedItem = ApiBox.Items.Cast<ApiItem>().FirstOrDefault(a => a.Api == api);
             filling = false;
-            Show();
+            ShowState();
         }
+
+        void OnApi(object sender, SelectionChangedEventArgs e) { if (!filling) ShowState(); }
+
+        void ShowState()
+        {
+            var t = Current;
+            bool here = t != null && Installer.IsInstalled(t.Exe), ok = t != null && ApiBox.SelectedItem != null;
+            Options.Visibility = KeysBox.Visibility = t != null ? Visibility.Visible : Visibility.Collapsed;
+            FpsPanel.Visibility = PlayButton.Visibility = UninstallButton.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
+            InstallButton.Content = T.Get(here ? "update" : "install");
+            InstallButton.Style = here ? (Style)FindResource(typeof(Button)) : (Style)FindResource("Primary");
+            InstallButton.IsEnabled = ok;
+            Shell.IsEnabled = !busy && answer == null;
+            GamePath.Text = t == null ? card.Game.Root : Path.GetDirectoryName(t.Exe);
+            if (card.Risk != null) Set(T.Get("blocked"), "Bad", T.Get("blockedWhy", card.Risk));
+            else if (card.Error != null) Set(T.Get("unsupported"), "Warn", T.Get("error", card.Error));
+            else if (t == null) Set(T.Get("unsupported"), "Warn", T.Get("noexe"));
+            else if (here) Set(T.Get("installed"), "Good", "");
+            else if (t.Api == Api.None) Set(T.Get("unsupported"), "Warn", T.Get("unsupportedWhy", t.Found == "" ? T.Get("nothing") : t.Found));
+            else Set(T.Get("ready"), "Muted", "");
+        }
+
+        void Set(string status, string color, string why)
+        {
+            Status.Text = status; Why.Text = why;
+            Status.SetResourceReference(TextBlock.ForegroundProperty, color);
+            Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, color);
+            WhyBox.Visibility = why == "" ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        void Say(string text, string color) { Message.Text = text; Message.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible; Message.SetResourceReference(TextBlock.ForegroundProperty, color); }
+
+        // Runs slow work off the window's thread; problems become a message. True = it worked.
+        async Task<bool> Work(Func<string> work)
+        {
+            busy = true;
+            Say(T.Get("working"), "Muted");
+            ShowState();
+            SideState();
+            var ok = false;
+            string text;
+            try { text = await Task.Run(work); ok = true; }
+            catch (UserException x) { text = x.Message; }
+            catch (Exception x) { text = T.Get("error", x.Message); }
+            busy = false;
+            Say(text, ok ? "Good" : "Bad");
+            Note(card.Name + ": " + text);
+            card.Refresh();
+            Filter();
+            FillKeepApi();
+            SideState();
+            return ok;
+        }
+
+        Task<bool> Ask(string title, string text)
+        {
+            ModalTitle.Text = title; ModalText.Text = text;
+            Modal.Visibility = Visibility.Visible;
+            answer = new TaskCompletionSource<bool>();
+            Shell.IsEnabled = false; // nothing behind the question can be reached, by keyboard either
+            ModalOk.Focus();
+            return answer.Task;
+        }
+
+        void Answer(bool yes)
+        {
+            var a = answer;
+            answer = null;
+            Modal.Visibility = Visibility.Collapsed;
+            Shell.IsEnabled = true;
+            a?.SetResult(yes);
+        }
+
+        void OnModalOk(object sender, RoutedEventArgs e) => Answer(true);
+        void OnModalCancel(object sender, RoutedEventArgs e) => Answer(false);
 
         async void OnInstall(object sender, RoutedEventArgs e)
         {
             var t = Current;
-            if (risk != null || t == null || !(ApiBox.SelectedItem is ApiItem api)) return;
+            if (busy || card.Risk != null || t == null || !(ApiBox.SelectedItem is ApiItem api)) return;
             var missing = Installer.Needed(api.Api).Where(c => !Installer.IsCached(c)).ToList();
             var list = missing.Count == 0 ? "" : T.Get("willDownload", string.Join(", ", missing.Select(c => c.Name + " (" + new Uri(c.Url).Host + ", " + c.MB + " MB)")));
-            if (MessageBox.Show(this, T.Get("confirm", game.Name, Path.GetDirectoryName(t.Exe), list), Title, MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-            await Work(() => { Installer.Install(t, api.Api); return T.Get("done"); });
+            var dir = Path.GetDirectoryName(t.Exe);
+            if (!await Ask(T.Get("confirmTitle", card.Name), T.Get("confirm", dir, list))) return;
+            if (await Work(() => { Installer.Install(t, api.Api); return T.Get("done"); }))
+                HistoryItem.Add("install", card.Name, dir, Path.GetFileName(t.Exe) + " · " + Target.ApiName(api.Api));
         }
 
         async void OnUninstall(object sender, RoutedEventArgs e)
         {
             var t = Current;
-            if (t != null) await Work(() => { var kept = Installer.Uninstall(t.Exe); return kept.Count == 0 ? T.Get("removed") : T.Get("kept", string.Join(", ", kept)); });
+            if (busy || t == null) return;
+            if (await Work(() => { var kept = Installer.Uninstall(t.Exe); return kept.Count == 0 ? T.Get("removed") : T.Get("kept", string.Join(", ", kept)); }))
+                HistoryItem.Add("uninstall", card.Name, Path.GetDirectoryName(t.Exe), Path.GetFileName(t.Exe));
         }
 
         void OnFps(object sender, SelectionChangedEventArgs e)
         {
             if (filling || !(Fps.SelectedItem is FpsItem f) || Current == null) return;
-            try { Installer.SetSetting(Current.Exe, "BaseFps", f.Value); Say(T.Get("saved"), Good); }
-            catch (UserException x) { Say(x.Message, Bad); }
+            try { Installer.SetSetting(Current.Exe, "BaseFps", f.Value); Say(T.Get("saved"), "Good"); }
+            catch (UserException x) { Say(x.Message, "Bad"); }
         }
 
         void OnPlay(object sender, RoutedEventArgs e)
         {
-            try
-            {
-                if (game.LaunchUri != null) Process.Start(game.LaunchUri);
-                else Process.Start(new ProcessStartInfo(Current.Exe) { WorkingDirectory = Path.GetDirectoryName(Current.Exe) });
-            }
-            catch (Exception x) { Say(T.Get("error", x.Message), Bad); }
+            if (card.Game.LaunchUri != null) Start(card.Game.LaunchUri);
+            else Try(() => Process.Start(new ProcessStartInfo(Current.Exe) { WorkingDirectory = Path.GetDirectoryName(Current.Exe) }));
         }
+
+        void OnOpenFolder(object sender, RoutedEventArgs e) => Start(Path.GetDirectoryName(Current.Exe));
+
+        void Start(string what) => Try(() => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true }));
+
+        void Try(Action a)
+        {
+            try { a(); }
+            catch (Exception x) when (!(x is OutOfMemoryException)) { Say(T.Get("error", x.Message), "Bad"); Note(T.Get("error", x.Message)); }
+        }
+
+        // ---------------------------------------------------------------- other pages
+        void ShowHistory()
+        {
+            var all = HistoryItem.All();
+            HistoryList.ItemsSource = all;
+            NoHistory.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void Copy(IEnumerable<string> lines) { var s = string.Join("\r\n", lines); if (s != "") Try(() => Clipboard.SetDataObject(s, true)); }
+        void OnCopyHistory(object sender, RoutedEventArgs e) => Copy(HistoryItem.All().Select(h => h.When + "  " + h.ActionText + "  " + h.Name + "  " + h.Folder + "  " + h.Detail));
+        void OnCopyLog(object sender, RoutedEventArgs e) => Copy(log.Select(l => l.Time + "  " + l.Text));
+        void OnClearLog(object sender, RoutedEventArgs e) => log.Clear();
+
+        void OnGroup(object sender, RoutedEventArgs e) { Settings.Set("Group", GroupSwitch.IsChecked == true); Filter(); }
+        void OnHide(object sender, RoutedEventArgs e) { Settings.Set("Hide", HideSwitch.IsChecked == true); Filter(); }
+        void OnCovers(object sender, RoutedEventArgs e) => Settings.Set("Covers", CoverSwitch.IsChecked == true);
+        void OnOpenData(object sender, RoutedEventArgs e) => Start(Games.DataDir);
+        void OnGitHub(object sender, RoutedEventArgs e) => Start("https://github.com/Tunakal/Frame-Gen-Anything");
     }
 }

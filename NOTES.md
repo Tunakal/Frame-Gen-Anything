@@ -96,3 +96,9 @@ dgVoodoo D3D9 touches the swap chain's back buffer only near Present, so the wor
 Installed files are listed with hashes in `frame-gen-anything.txt` in the game's folder; that list is the only thing uninstall trusts.
 `--scan out.txt`, `--install game.exe Api out.txt`, `--uninstall game.exe out.txt` exist for tests.
 Guessing the API: imports of the program, else of DLLs beside it, else names in the file. Only the first is reliable for 64-bit DirectX 9.
+
+## Launcher window (redesign)
+
+- Style.xaml = look of the controls; Look.cs = colours, launcher settings, history, covers; texts reach the XAML as `{DynamicResource t.key}`, colours by name, so theme and language change live. A style and a colour must not share a key: the window then crashes at start.
+- Covers: Steam's are on the disk (appcache/librarycache, two layouts); Epic's addresses are in catcache.bin (base64 JSON), downloaded once to %LOCALAPPDATA%\FrameGenAnything\covers.
+- A 64-bit program that imports only d3d9 but mentions d3d12 or vulkan-1 is not DirectX 9 (RDR2).
