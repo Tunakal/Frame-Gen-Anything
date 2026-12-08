@@ -1,0 +1,93 @@
+# dx9-framegen: notes
+
+Frame generation for old games. 32-bit, any GPU vendor, image only (no game data needed).
+`game (D3D9) -> dgVoodoo -> D3D11 -> ReShade (dxgi.dll) -> dx9fg.addon32`
+
+State on 2026-12-08: works in Borderlands 2 (first real game). Borderlands 2 (Epic), installed in
+`D:\Borderlands2\Binaries\Win32`: D3D9.dll, dgVoodoo.conf, dxgi.dll, dx9fg.addon32, ReShade.ini and the folder dx9fg. Delete these to undo.
+That D3D9.dll is our src/d3d9_switch.cpp; dgVoodoo's own is in dx9fg. Reason: the WPF launcher stayed invisible under dgVoodoo, so it gets Windows' d3d9.
+dgVoodoo 2.87.6 (official GitHub release, SHA-256 checked) is in `run/dgvoodoo`.
+
+## Build and test
+- `sh build.sh` (Git Bash) -> `build/Release/dx9fg.addon32` and the tests
+- `build/Release/quality.exe 1920 1200 run/q`: our middle frame vs. the true one (PSNR) and GPU time. Run it after every shader change.
+- `py -3 tests/view.py run/q 4 out.png`: ours | truth | error for scene 4
+- `run/`: local sandbox with dgVoodoo + ReShade (git-ignored, do not publish). Copy the new add-on in, start `d3d9_test.exe`.
+- In `dgVoodoo.conf`: `PresentationModel = flip_discard`
+
+## Settings: ReShade.ini, [DX9FG]
+`Enabled`, `Interpolate` (0 = only repeat frames), `BaseFps` (60; 0 = no cap), `Marker`, `Buffers` (3), `FrameLatency` (0 = leave), `AutoRecord` (tests)
+Keys: F7 save previous/generated/newest image, F9 on/off, F10 pacing marker (flashes), F11 record CSV
+
+## How the image is made (src/fg.hlsl)
+1. Pyramid of luma + (red - blue). Luma alone misses things as bright as their background.
+2. Block flow twice, anchored at the newest and at the previous frame. Coarse to fine, 8 px cells.
+3. Splat both onto the middle frame; each pixel picks the candidate whose two ends match best.
+4. Scene cut: if the two flows disagree in over 15% of blocks, show the newest frame.
+5. HUD: detail that stays in place while the scene moves is kept, and never used as a source for the scene.
+
+## Measured (RTX 5070 Ti Laptop, 1920x1200, synthetic scenes; dB, higher is better)
+| Scene | Ours | 50/50 blend | Repeat |
+|---|---|---|---|
+| slow pan | 49.9 | 31.8 | 28.7 |
+| fast pan | 38.4 | 24.8 | 23.1 |
+| very fast pan | 30.8 | 25.1 | 22.4 |
+| forward | 47.9 | 31.6 | 28.6 |
+| strafe | 47.2 | 29.3 | 27.1 |
+| mix + objects + HUD | 37.1 | 26.4 | 24.7 |
+| moving objects | 40.4 | 36.0 | 33.2 |
+| pan + HUD | 44.7 | 25.3 | 23.7 |
+
+GPU cost 1.5 to 1.9 ms. The AMD 610M needs about 40 ms: the game must run on the NVIDIA GPU.
+These scenes were also used for tuning, so expect less in real games.
+
+## Tried, and what came of it
+- Flow anchored at the middle frame: thin objects vanish. Replaced by two-way flow.
+- "Object in front" score bonus: no effect. Removed.
+- Ignoring off-screen samples: very fast pan +2.5 dB, fast pan -1.7 dB, slower. Not used.
+- Colour-weighted blocks: mixed. Not used. Penalising all candidates equally: fast pan +1.2 dB. Used.
+
+## Open problems
+- **Pacing hitch:** in some runs the second Present blocks 1 to 5 ms, about every 6 frames. Buffers 2/3/4 and frame latency 1/8 do not
+  explain it; it comes and goes between identical runs. Check in game with PresentMon, with browser and video closed.
+- Present call times are measured, not display times.
+- Translucent HUD over a moving scene still shows small errors. So do screen borders in very fast pans.
+
+## Older APIs
+| Game API | Route | State |
+|---|---|---|
+| D3D9 | dgVoodoo D3D9.dll | tested with a test program |
+| D3D11, 32-bit | ReShade only | tested with a test program |
+| D3D8, D3D7, DirectDraw 1 | dgVoodoo D3D8.dll / DDraw.dll + D3DImm.dll | tested with `old_test.exe`, no code change needed |
+| D3D1-6 (3D), Glide | same DLLs / Glide*.dll | not tested |
+| D3D10, OpenGL, D3D12, Vulkan | ReShade supports them, our add-on accepts only D3D11 | needs work |
+| 64-bit games | needs an .addon64 build and 64-bit ReShade | not built |
+
+Exclusive fullscreen (DirectDraw 640x480x16): base drops to 33 fps with FG on. Borderless fixes it (59 fps). In dgVoodoo.conf:
+`FullScreenMode = false`, `AppControlledScreenMode = false`, `WindowedAttributes = borderless, fullscreensize`.
+`old_test` ends with 0x887601c2 (surface lost) when its window loses focus: the test does not restore surfaces.
+
+DirectDraw 2D games are often 8-bit or fixed at 30 fps or lower, with sprites jumping: expect worse quality.
+Publishing: check dgVoodoo's redistribution terms first; safest is that users download dgVoodoo and ReShade themselves.
+
+## Borderlands 2, first session (2026-12-08)
+Windowed, back buffer 1024x768, shown at 1280x960 (Windows 125% scaling, so blurry and composited). 120 fps NVIDIA recording, read with
+`tests/video.py` and `tests/marker.py` (F10 marker tells generated and real frames apart):
+- FG off: about 60 distinct frames/s. FG on: 100 to 110, best second 120 of 120 in perfect alternation.
+- Some frames stay 3+ capture frames. Base was 56 to 57 fps while recording. 59.8 in other stretches.
+- Generated frames hold up even at about 180 px per real frame. Seen: smeared translucent health bar, doubled "N" on the minimap.
+- From 20:42 to 20:47 base was exactly 30.0, probably the intro video.
+Next: borderless at native resolution, then compare the hitches.
+
+## Worker thread for the second image (2026-12-08, evening)
+Second session, 1920x1080: calm scenes 0 of 600 late, heavier ones 81 of 600, base 55 to 57. Cause: the game was held for half of every period.
+Now a worker presents the second image (`Async=1`, F8 toggles; rules at `struct Job` in main.cpp). Test program, base fps by CPU work per frame:
+
+| CPU ms | Old | New |
+|---|---|---|
+| 7 | 43.9 | 59.8 |
+| 10 | 38.6 | 59.8 |
+| 13 | 30.5 | 58.1 |
+
+dgVoodoo D3D9 touches the swap chain's back buffer only near Present, so the worker gets its turn. A program that draws straight into it
+(plain D3D11) falls back to the old way. Passed: 15 restarts, 200 s soak, resolution changes, D3D8/D3D7/DirectDraw/D3D11. Real game: not yet.
