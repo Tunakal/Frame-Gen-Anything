@@ -5,14 +5,25 @@ It only looks at the image, so games need no support for it, and it runs on any 
 
 **Early version.** Tried in one real game so far (Borderlands 2).
 
+## Launcher
+`FrameGenAnything.exe` lists your Steam, Epic and GOG games, sees which DirectX version they use, and installs or uninstalls with one click.
+Any other game: **Add a game**, then pick its .exe.
+
+- It downloads dgVoodoo2 and ReShade from their makers and checks them against a fixed SHA-256.
+- It refuses games that look online or have anti-cheat. That check cannot know every game: stay in single player.
+- It never overwrites or deletes files of other mods.
+
+After installing, turn off vsync and the frame limit in the game's options.
+
 ## How it works
 `game -> dgVoodoo2 (old DirectX to D3D11) -> ReShade -> this add-on`
 
 | Game | State |
 |---|---|
-| 32-bit DirectX 9 | works (Borderlands 2, test program) |
-| 32-bit DirectX 8, 7, DirectDraw | works in test programs |
-| 32-bit DirectX 11 | works in a test program |
+| DirectX 9, 32-bit | works (Borderlands 2, test program) |
+| DirectX 9, 64-bit | works in a test program |
+| DirectX 1-8, 32-bit | DirectX 8, 7 and DirectDraw work in test programs |
+| DirectX 11, 32- and 64-bit | works in test programs |
 | DirectX 10 / 12, Vulkan, OpenGL | not supported |
 
 **Do not use it in games with anti-cheat or in multiplayer: it loads DLLs into the game and can get you banned.**
@@ -28,7 +39,12 @@ Interpolation also adds delay: about 10 ms at 60 fps, about 18 ms at 30 fps.
 | F11 | record the timing of 600 frames |
 
 ## Build
-Visual Studio 2022 with C++ and the Windows SDK, then `sh build.sh` in Git Bash. The add-on is `build/Release/dx9fg.addon32`.
+Visual Studio 2022 with C++, the Windows SDK and the .NET SDK. In Git Bash:
+```sh
+sh build.sh
+dotnet build launcher -c Release
+```
+The launcher is `launcher/bin/Release/net48/FrameGenAnything.exe`; the add-ons are inside it. Tests: `sh tests/launcher.sh`.
 Details, measurements and open problems: [NOTES.md](NOTES.md)
 
 ## Credits

@@ -61,7 +61,7 @@ These scenes were also used for tuning, so expect less in real games.
 | D3D8, D3D7, DirectDraw 1 | dgVoodoo D3D8.dll / DDraw.dll + D3DImm.dll | tested with `old_test.exe`, no code change needed |
 | D3D1-6 (3D), Glide | same DLLs / Glide*.dll | not tested |
 | D3D10, OpenGL, D3D12, Vulkan | ReShade supports them, our add-on accepts only D3D11 | needs work |
-| 64-bit games | needs an .addon64 build and 64-bit ReShade | not built |
+| 64-bit D3D9 and D3D11 | `.addon64` + 64-bit ReShade (and dgVoodoo) | tested with test programs |
 
 Exclusive fullscreen (DirectDraw 640x480x16): base drops to 33 fps with FG on. Borderless fixes it (59 fps). In dgVoodoo.conf:
 `FullScreenMode = false`, `AppControlledScreenMode = false`, `WindowedAttributes = borderless, fullscreensize`.
@@ -91,3 +91,8 @@ Now a worker presents the second image (`Async=1`, F8 toggles; rules at `struct 
 
 dgVoodoo D3D9 touches the swap chain's back buffer only near Present, so the worker gets its turn. A program that draws straight into it
 (plain D3D11) falls back to the old way. Passed: 15 restarts, 200 s soak, resolution changes, D3D8/D3D7/DirectDraw/D3D11. Real game: not yet.
+
+## Launcher (launcher/, C# WPF, .NET Framework 4.8)
+Installed files are listed with hashes in `frame-gen-anything.txt` in the game's folder; that list is the only thing uninstall trusts.
+`--scan out.txt`, `--install game.exe Api out.txt`, `--uninstall game.exe out.txt` exist for tests.
+Guessing the API: imports of the program, else of DLLs beside it, else names in the file. Only the first is reliable for 64-bit DirectX 9.

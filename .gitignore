@@ -2,3 +2,5 @@ build*/
 !build.sh
 run/
 __pycache__/
+launcher/bin/
+launcher/obj/

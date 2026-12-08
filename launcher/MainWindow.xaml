@@ -1,0 +1,83 @@
+<Window x:Class="FrameGenAnything.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Frame Gen Anything" Width="1000" Height="640" MinWidth="760" MinHeight="520" WindowStartupLocation="CenterScreen"
+        Background="#14161B" Foreground="#E8EAF0" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#E8EAF0"/><Setter Property="Background" Value="#2A2E38"/><Setter Property="Padding" Value="18,9"/><Setter Property="Margin" Value="0,0,10,0"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}" BorderThickness="2" BorderBrush="Transparent">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#9DB8FF"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="#3B5BDB"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style x:Key="Label" TargetType="TextBlock"><Setter Property="Foreground" Value="#A3A9B8"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Margin" Value="0,16,0,5"/></Style>
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Padding" Value="12,8"/><Setter Property="Foreground" Value="#E8EAF0"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Border x:Name="b" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}" Margin="0,1"><ContentPresenter/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#22262F"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#2C3550"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="310"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Border Background="#1A1D24">
+      <DockPanel Margin="14">
+        <TextBlock DockPanel.Dock="Top" x:Name="SearchLabel" Style="{StaticResource Label}" Margin="2,0,0,5"/>
+        <TextBox DockPanel.Dock="Top" x:Name="Search" Background="#242832" Foreground="#E8EAF0" CaretBrush="White" BorderBrush="#363B47" Padding="8,7" Margin="0,0,0,10" TextChanged="OnSearch"/>
+        <Button DockPanel.Dock="Bottom" x:Name="AddButton" Click="OnAdd" Margin="0,10,0,0"/>
+        <ListBox x:Name="List" Background="Transparent" BorderThickness="0" SelectionChanged="OnSelect" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ItemTemplate><DataTemplate>
+            <StackPanel>
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+              <TextBlock Text="{Binding Store}" FontSize="12" Foreground="#A3A9B8"/>
+            </StackPanel>
+          </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Column="1" Margin="34,28">
+      <TextBlock x:Name="Hint" Foreground="#A3A9B8" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      <ScrollViewer x:Name="Detail" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock x:Name="GameName" FontSize="26" FontWeight="SemiBold"/>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <Ellipse x:Name="Dot" Width="10" Height="10" Margin="0,2,8,0"/>
+            <TextBlock x:Name="Status" FontWeight="SemiBold"/>
+          </StackPanel>
+          <TextBlock x:Name="Why" Foreground="#C9CEDA" Margin="0,8,0,0"/>
+          <StackPanel x:Name="Options">
+            <TextBlock x:Name="ProgramLabel" Style="{StaticResource Label}"/>
+            <ComboBox x:Name="Program" Padding="8,6" MaxWidth="460" HorizontalAlignment="Left" MinWidth="320" Foreground="Black" SelectionChanged="OnProgram"/>
+            <TextBlock x:Name="ApiLabel" Style="{StaticResource Label}"/>
+            <ComboBox x:Name="ApiBox" Padding="8,6" MinWidth="320" HorizontalAlignment="Left" Foreground="Black" SelectionChanged="OnApi"/>
+            <StackPanel x:Name="FpsPanel">
+              <TextBlock x:Name="FpsLabel" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="Fps" Padding="8,6" MinWidth="320" HorizontalAlignment="Left" Foreground="Black" SelectionChanged="OnFps"/>
+              <TextBlock x:Name="FpsNote" Foreground="#A3A9B8" FontSize="12.5" Margin="0,5,0,0"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,26,0,0">
+              <Button x:Name="PlayButton" Style="{StaticResource Primary}" Click="OnPlay"/>
+              <Button x:Name="InstallButton" Style="{StaticResource Primary}" Click="OnInstall"/>
+              <Button x:Name="UninstallButton" Click="OnUninstall"/>
+            </StackPanel>
+            <TextBlock x:Name="Keys" Foreground="#A3A9B8" Margin="0,24,0,0" LineHeight="22"/>
+          </StackPanel>
+          <TextBlock x:Name="Message" Margin="0,18,0,0"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</Window>
