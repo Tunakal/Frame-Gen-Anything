@@ -249,7 +249,9 @@ namespace FrameGenAnything
             Shown.Text = T.Get("shown", shown.Count, cards.Count);
             NoGames.Visibility = shown.Count == 0 && cards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             ClearFilters.IsEnabled = Search.Text != "" || ApiFilter.SelectedIndex > 0 || StateFilter.SelectedIndex > 0;
-            Recent.ItemsSource = cards.Where(Usable).OrderByDescending(c => c.State == State.Installed).Take(5).ToList();
+            var mine = cards.Where(Usable).OrderByDescending(c => c.State == State.Installed).ToList(); // installed first, then what can be installed
+            Recent.ItemsSource = mine;
+            RecentCount.Text = mine.Count.ToString();
         }
 
         void OnFilter(object sender, EventArgs e) { if (!filling) Filter(); }
