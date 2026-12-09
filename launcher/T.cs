@@ -95,6 +95,18 @@ namespace FrameGenAnything
             ["added"] = new[] { "Added: {0}", "Eklendi: {0}" },
             ["wholeDrive"] = new[] { "That is a whole drive. Choose the game's own folder.", "Bu bütün bir sürücü. Oyunun kendi klasörünü seç." },
             ["confirmTitle"] = new[] { "Install frame generation into {0}?", "{0} oyununa frame gen kurulsun mu?" },
+            ["backShort"] = new[] { "Back", "Geri" },
+            ["setup"] = new[] { "Frame generation", "Frame gen kurulumu" },
+            ["info"] = new[] { "About the game", "Oyun bilgileri" },
+            ["store"] = new[] { "Store", "Mağaza" },
+            ["arch"] = new[] { "Program", "Program" },
+            ["found"] = new[] { "Graphics files", "Grafik dosyaları" },
+            ["folder"] = new[] { "Folder", "Klasör" },
+            ["output"] = new[] { "On the screen", "Ekrana giden" },
+            ["keysTitle"] = new[] { "Keys in the game", "Oyun içi tuşlar" },
+            ["keyF9"] = new[] { "Frame generation on/off", "Frame gen aç/kapat" },
+            ["keyF10"] = new[] { "Test marker (flashes!)", "Test işareti (yanıp söner!)" },
+            ["keysNote"] = new[] { "Turn off vsync and the frame limit in the game's options. Use it in single player only.", "Oyun ayarlarından vsync'i ve FPS sınırını kapat. Yalnızca tek oyunculu oyunlarda kullan." },
             ["error"] = new[] { "Something went wrong: {0}", "Bir sorun oluştu: {0}" },
         };
 

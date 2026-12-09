@@ -159,6 +159,11 @@ namespace FrameGenAnything
         {
             page = to;
             foreach (var p in new FrameworkElement[] { PageHome, PageGames, PageDetail, PageHistory, PageSettings, PageAbout }) p.Visibility = p == to ? Visibility.Visible : Visibility.Collapsed;
+            var move = new TranslateTransform();
+            to.RenderTransform = move;
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            to.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+            move.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
         }
 
         void OnNav(object sender, RoutedEventArgs e)
@@ -341,8 +346,8 @@ namespace FrameGenAnything
             if (page != PageDetail) backTo = NavHome.IsChecked == true ? NavHome : NavGames;
             foreach (var n in new[] { NavHome, NavGames, NavHistory, NavSettings, NavAbout }) n.IsChecked = false; // so a click on any of them works
             card = c;
-            GameName.Text = c.Name; DetailInitial.Text = c.Initial; DetailPoster.ImageSource = c.Poster; Hero.ImageSource = null;
-            GamePath.Text = c.Game.Root;
+            GameName.Text = c.Name; DetailInitial.Text = c.Initial; DetailPoster.ImageSource = c.Poster; Hero.ImageSource = null; HeroArt.Effect = null;
+            Chips.ItemsSource = null; Facts.ItemsSource = null; PlayButton.Visibility = Visibility.Collapsed;
             ForgetButton.Visibility = c.Game.Store == "PC" ? Visibility.Visible : Visibility.Collapsed;
             Status.Text = T.Get("scanning"); Status.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Muted");
             Loading.Visibility = Visibility.Visible; DetailBody.Visibility = Visibility.Collapsed;
@@ -361,10 +366,15 @@ namespace FrameGenAnything
             OnProgram(null, null);
         }
 
+        // Rounded like the header around it; ClipToBounds would cut square corners.
+        void OnHeroSize(object sender, SizeChangedEventArgs e) => HeroClip.Clip = new RectangleGeometry(new Rect(e.NewSize), 18, 18);
+
         async void LoadHero(Card c)
         {
             var wide = await Task.Run(() => Covers.Get(c.Game, true));
-            if (card == c) Hero.ImageSource = wide ?? c.Poster;
+            if (card != c) return;
+            Hero.ImageSource = wide ?? c.Poster;
+            HeroArt.Effect = wide == null && c.Poster != null ? new System.Windows.Media.Effects.BlurEffect { Radius = 40 } : null; // a cover stretched wide looks better soft
         }
 
         void OnProgram(object sender, SelectionChangedEventArgs e)
@@ -400,13 +410,15 @@ namespace FrameGenAnything
         {
             var t = Current;
             bool here = t != null && Installer.IsInstalled(t.Exe), ok = t != null && ApiBox.SelectedItem != null;
-            Options.Visibility = KeysBox.Visibility = t != null ? Visibility.Visible : Visibility.Collapsed;
+            Options.Visibility = KeysBox.Visibility = t != null && card.Risk == null ? Visibility.Visible : Visibility.Collapsed;
             FpsPanel.Visibility = PlayButton.Visibility = UninstallButton.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
             InstallButton.Content = T.Get(here ? "update" : "install");
             InstallButton.Style = here ? (Style)FindResource(typeof(Button)) : (Style)FindResource("Primary");
             InstallButton.IsEnabled = ok;
             Shell.IsEnabled = !busy && answer == null;
-            GamePath.Text = t == null ? card.Game.Root : Path.GetDirectoryName(t.Exe);
+            Grid.SetColumn(SidePanel, Options.Visibility == Visibility.Visible ? 2 : 0); // alone, it takes the whole width
+            Grid.SetColumnSpan(SidePanel, Options.Visibility == Visibility.Visible ? 1 : 3);
+            Describe(t, here);
             if (card.Risk != null) Set(T.Get("blocked"), "Bad", T.Get("blockedWhy", card.Risk));
             else if (card.Error != null) Set(T.Get("unsupported"), "Warn", T.Get("error", card.Error));
             else if (t == null) Set(T.Get("unsupported"), "Warn", T.Get("noexe"));
@@ -415,12 +427,37 @@ namespace FrameGenAnything
             else Set(T.Get("ready"), "Muted", "");
         }
 
+        // The header is always dark: its colours do not follow the theme.
+        static readonly Dictionary<string, string> OnDark = new Dictionary<string, string> { ["Good"] = "#4CD98A", ["Warn"] = "#F2C14E", ["Bad"] = "#FF8A80", ["Muted"] = "#C9D2DE" };
+
         void Set(string status, string color, string why)
         {
             Status.Text = status; Why.Text = why;
-            Status.SetResourceReference(TextBlock.ForegroundProperty, color);
-            Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, color);
+            var c = (SolidColorBrush)new BrushConverter().ConvertFromString(OnDark[color]);
+            Status.Foreground = Dot.Fill = c;
+            StatusPill.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, c.Color.R, c.Color.G, c.Color.B));
             WhyBox.Visibility = why == "" ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        class Fact { public string Key { get; set; } public string Value { get; set; } }
+
+        // The little labels in the header and the list on the right.
+        void Describe(Target t, bool here)
+        {
+            var store = card.Game.Store == "PC" ? T.Get("manual") : card.Game.Store;
+            var chips = new List<string> { store };
+            if (t != null && t.Api != Api.None) chips.Add(Target.ApiName(t.Api));
+            if (t != null) chips.Add(t.Is64 ? "64-bit" : "32-bit");
+            Chips.ItemsSource = chips;
+            var facts = new List<Fact> { new Fact { Key = T.Get("store"), Value = store } };
+            if (t != null)
+            {
+                facts.Add(new Fact { Key = T.Get("arch"), Value = Path.GetFileName(t.Exe) + " · " + (t.Is64 ? "64-bit" : "32-bit") });
+                facts.Add(new Fact { Key = T.Get("found"), Value = t.Found == "" ? T.Get("nothing") : t.Found });
+                if (here && Fps.SelectedItem is FpsItem f) facts.Add(new Fact { Key = T.Get("output"), Value = f.ToString() });
+            }
+            facts.Add(new Fact { Key = T.Get("folder"), Value = t == null ? card.Game.Root : Path.GetDirectoryName(t.Exe) });
+            Facts.ItemsSource = facts;
         }
 
         void Say(string text, string color) { Message.Text = text; Message.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible; Message.SetResourceReference(TextBlock.ForegroundProperty, color); }
@@ -492,7 +529,7 @@ namespace FrameGenAnything
         void OnFps(object sender, SelectionChangedEventArgs e)
         {
             if (filling || !(Fps.SelectedItem is FpsItem f) || Current == null) return;
-            try { Installer.SetSetting(Current.Exe, "BaseFps", f.Value); Say(T.Get("saved"), "Good"); }
+            try { Installer.SetSetting(Current.Exe, "BaseFps", f.Value); Say(T.Get("saved"), "Good"); Describe(Current, true); }
             catch (UserException x) { Say(x.Message, "Bad"); }
         }
 
