@@ -13,7 +13,7 @@
   <Style x:Key="Row" TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="0,15"/></Style>
 
   <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value>
-    <ControlTemplate><Rectangle Margin="-2" RadiusX="12" RadiusY="12" Stroke="{DynamicResource Accent}" StrokeThickness="2"/></ControlTemplate>
+    <ControlTemplate><Rectangle Margin="-3" RadiusX="14" RadiusY="14" Stroke="{DynamicResource Accent}" StrokeThickness="2"/></ControlTemplate>
   </Setter.Value></Setter></Style>
 
   <Style TargetType="Button">
@@ -40,6 +40,42 @@
   <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
   <Style x:Key="TitleButton" TargetType="Button" BasedOn="{StaticResource Flat}">
     <Setter Property="FontFamily" Value="{StaticResource Icons}"/><Setter Property="FontSize" Value="11"/><Setter Property="Padding" Value="0"/><Setter Property="Width" Value="42"/><Setter Property="Height" Value="40"/><Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+  </Style>
+
+  <!-- Light or dark: the knob slides over and its icon turns -->
+  <Style x:Key="ThemeToggle" TargetType="CheckBox">
+    <Setter Property="Cursor" Value="Hand"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="CheckBox">
+        <Border x:Name="track" Width="80" Height="40" CornerRadius="20" Background="{DynamicResource Input}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+          <Grid>
+            <TextBlock Text="&#xE706;" Style="{StaticResource Icon}" FontSize="14" HorizontalAlignment="Left" Margin="12,0,0,0" Foreground="{DynamicResource Muted}"/>
+            <TextBlock Text="&#xE708;" Style="{StaticResource Icon}" FontSize="14" HorizontalAlignment="Right" Margin="0,0,12,0" Foreground="{DynamicResource Muted}"/>
+            <Grid Width="30" Height="30" HorizontalAlignment="Left" Margin="4,0,0,0">
+              <Grid.RenderTransform><TranslateTransform x:Name="slide" X="40"/></Grid.RenderTransform>
+              <Ellipse Fill="{DynamicResource Accent}"/>
+              <TextBlock x:Name="icon" Text="&#xE708;" Style="{StaticResource Icon}" FontSize="14" Foreground="{DynamicResource OnAccent}" RenderTransformOrigin="0.5,0.5">
+                <TextBlock.RenderTransform><RotateTransform x:Name="turn"/></TextBlock.RenderTransform>
+              </TextBlock>
+            </Grid>
+          </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="icon" Property="Text" Value="&#xE706;"/>
+            <Trigger.EnterActions><BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="slide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.35"><DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.4"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+              <DoubleAnimation Storyboard.TargetName="turn" Storyboard.TargetProperty="Angle" From="-200" To="0" Duration="0:0:0.45"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+            </Storyboard></BeginStoryboard></Trigger.EnterActions>
+            <Trigger.ExitActions><BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="slide" Storyboard.TargetProperty="X" To="40" Duration="0:0:0.35"><DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.4"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+              <DoubleAnimation Storyboard.TargetName="turn" Storyboard.TargetProperty="Angle" From="200" To="0" Duration="0:0:0.45"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+            </Storyboard></BeginStoryboard></Trigger.ExitActions>
+          </Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource Muted}"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
   </Style>
 
   <Style x:Key="Nav" TargetType="RadioButton">

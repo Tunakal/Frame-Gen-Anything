@@ -73,7 +73,7 @@ namespace FrameGenAnything
     public partial class MainWindow : Window
     {
         static readonly string[] Rates = { "30", "40", "60", "72", "82.5", "120", "0" };
-        static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+        static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version is var v && v.Revision > 0 ? v.ToString(4) : v.ToString(3);
 
         List<Card> cards = new List<Card>();
         Card card;                  // the one whose page is open, or was last
@@ -106,7 +106,7 @@ namespace FrameGenAnything
             DataPath.Text = Games.DataDir;
             Log.ItemsSource = log;
             FillFilters();
-            ThemeIcon();
+            ThemeSwitch.IsChecked = Settings.On("Light", false);
             filling = false;
             NavHome.IsChecked = true;
             SideState();
@@ -132,14 +132,12 @@ namespace FrameGenAnything
             e.Handled = true;
         }
 
-        void ThemeIcon() => ThemeButton.Content = Settings.On("Light", false) ? "" : "";
-
         void OnTheme(object sender, RoutedEventArgs e)
         {
-            var light = !Settings.On("Light", false);
+            if (filling) return;
+            var light = ThemeSwitch.IsChecked == true;
             Settings.Set("Light", light);
-            Look.Apply(light);
-            ThemeIcon();
+            Look.Apply(light, true);
         }
 
         void OnLanguage(object sender, SelectionChangedEventArgs e)

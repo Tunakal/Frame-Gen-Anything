@@ -16,35 +16,52 @@ namespace FrameGenAnything
 {
     static class Look
     {
-        //                                     key           dark         light
+        //                       key           dark         light
         static readonly string[] Colors = {
-            "Side",       "#E610151D", "#FFFFFFFF",
+            "Side",       "#E610151D", "#B3FFFFFF",
             "Card",       "#FF151B24", "#FFFFFFFF",
-            "Input",      "#FF1C2430", "#FFF0F3F7",
-            "Line",       "#FF2A3441", "#FFD3DBE5",
-            "Hover",      "#14FFFFFF", "#0F000000",
-            "Text",       "#FFF2F5F9", "#FF131A22",
-            "Muted",      "#FF97A4B5", "#FF556273",
-            "Accent",     "#FF4CC2FF", "#FF0067B0",
+            "Input",      "#FF1C2430", "#FFEAF0F7",
+            "Line",       "#FF2A3441", "#FFCDD8E5",
+            "Hover",      "#14FFFFFF", "#120A74C9",
+            "Text",       "#FFF2F5F9", "#FF111A26",
+            "Muted",      "#FF97A4B5", "#FF4F5E72",
+            "Accent",     "#FF4CC2FF", "#FF0A72C4",
             "OnAccent",   "#FF04202F", "#FFFFFFFF",
-            "AccentSoft", "#FF12293A", "#FFE3F1FB",
-            "Good",       "#FF4CD98A", "#FF117A41",
+            "AccentSoft", "#FF12293A", "#FFDCEDFB",
+            "Good",       "#FF4CD98A", "#FF0E7A3F",
             "Warn",       "#FFF2C14E", "#FF8A5B00",
-            "WarnSoft",   "#FF2B2516", "#FFFFF6DF",
+            "WarnSoft",   "#FF2B2516", "#FFFFF3D6",
             "Bad",        "#FFFF8A80", "#FFB3261E",
+        };
+        //                   brush   stop      dark         light
+        static readonly string[] Stops = {
+            "Bg",    "0",  "#FF0E141D", "#FFEEF3F9",   // top
+            "Bg",    "1",  "#FF07090D", "#FFDCE5F0",   // bottom
+            "Glow",  "0",  "#301B7FB8", "#5C4CB4FF",   // lower left, blue
+            "Glow",  "1",  "#001B7FB8", "#004CB4FF",
+            "Glow2", "0",  "#1C7B6CFF", "#407B6CFF",   // upper right, violet
+            "Glow2", "1",  "#007B6CFF", "#007B6CFF",
+            "Fade",  "0",  "#000E141D", "#00EEF3F9",   // over a game's wide picture: see-through at the top,
+            "Fade",  "1",  "#FF0B1018", "#FFE6EDF5",   // the window's colour at the bottom
         };
 
         static Color C(string s) => (Color)ColorConverter.ConvertFromString(s);
 
-        public static void Apply(bool light)
+        /// <summary>Same brushes all the time, only their colours change: so they can glide from one theme to the other.</summary>
+        public static void Apply(bool light, bool glide = false)
         {
+            // A brush that is being animated cannot be frozen, and the resources freeze what they can: so every colour is an animation, even a zero-length one, from the start.
             var r = Application.Current.Resources;
-            for (int i = 0; i < Colors.Length; i += 3) r[Colors[i]] = new SolidColorBrush(C(Colors[i + (light ? 2 : 1)]));
-            Color top = C(light ? "#F7F9FC" : "#0E141D"), bottom = C(light ? "#EDF1F6" : "#07090D"), glow = C(light ? "#4CC2FF" : "#1B7FB8");
-            r["Bg"] = new LinearGradientBrush(top, bottom, 90);
-            r["Glow"] = new RadialGradientBrush(Color.FromArgb(light ? (byte)30 : (byte)48, glow.R, glow.G, glow.B), Color.FromArgb(0, glow.R, glow.G, glow.B));
-            // Over a game's wide picture: see-through at the top, the window's colour at the bottom.
-            r["Fade"] = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0, top.R, top.G, top.B), 0.25), new GradientStop(light ? C("#F4F7FA") : C("#0B1018"), 1) }, 90);
+            var time = TimeSpan.FromMilliseconds(glide ? 380 : 0);
+            void Set(System.Windows.Media.Animation.Animatable a, DependencyProperty p, string color) =>
+                a.BeginAnimation(p, new System.Windows.Media.Animation.ColorAnimation(C(color), time) { EasingFunction = new System.Windows.Media.Animation.CubicEase() });
+            var fresh = !(r["Bg"] is GradientBrush);
+            var made = new Dictionary<string, Brush>();
+            Brush Get(string key, Func<Brush> make) => fresh ? (made.TryGetValue(key, out var b) ? b : made[key] = make()) : (Brush)r[key];
+            GradientStopCollection Two(double first) => new GradientStopCollection { new GradientStop { Offset = first }, new GradientStop { Offset = 1 } };
+            for (int i = 0; i < Colors.Length; i += 3) Set((SolidColorBrush)Get(Colors[i], () => new SolidColorBrush()), SolidColorBrush.ColorProperty, Colors[i + (light ? 2 : 1)]);
+            for (int i = 0; i < Stops.Length; i += 4) Set(((GradientBrush)Get(Stops[i], () => Stops[i] == "Fade" ? new LinearGradientBrush(Two(0.25), 90) : Stops[i] == "Bg" ? (Brush)new LinearGradientBrush(Two(0), 90) : new RadialGradientBrush(Two(0)))).GradientStops[int.Parse(Stops[i + 1])], GradientStop.ColorProperty, Stops[i + (light ? 3 : 2)]);
+            foreach (var m in made) r[m.Key] = m.Value;
         }
     }
 

@@ -10,6 +10,7 @@
     </ResourceDictionary>
   </Window.Resources>
   <Grid x:Name="Root">
+    <Ellipse Width="760" Height="560" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-300,-220,0" IsHitTestVisible="False" Fill="{DynamicResource Glow2}"/>
     <Ellipse Width="900" Height="620" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-260,0,0,-330" IsHitTestVisible="False" Fill="{DynamicResource Glow}"/>
     <Grid x:Name="Shell">
       <Grid.ColumnDefinitions><ColumnDefinition Width="248"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -56,7 +57,7 @@
           <Button DockPanel.Dock="Right" x:Name="MaxButton" Style="{StaticResource TitleButton}" Content="&#xE922;" Click="OnMax" AutomationProperties.Name="Maximize"/>
           <Button DockPanel.Dock="Right" Style="{StaticResource TitleButton}" Content="&#xE921;" Click="OnMin" AutomationProperties.Name="Minimize"/>
           <ComboBox DockPanel.Dock="Right" x:Name="LanguageBox" Width="82" Height="40" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" SelectionChanged="OnLanguage" AutomationProperties.Name="Language"/>
-          <Button DockPanel.Dock="Right" x:Name="ThemeButton" Width="42" Height="40" Padding="0" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" Click="OnTheme" FontFamily="{StaticResource Icons}" FontSize="16" ToolTip="{DynamicResource t.theme}" AutomationProperties.Name="{DynamicResource t.theme}"/>
+                    <CheckBox DockPanel.Dock="Right" x:Name="ThemeSwitch" Style="{StaticResource ThemeToggle}" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" Checked="OnTheme" Unchecked="OnTheme" ToolTip="{DynamicResource t.theme}" AutomationProperties.Name="{DynamicResource t.theme}"/>
         </DockPanel>
 
         <Grid>
