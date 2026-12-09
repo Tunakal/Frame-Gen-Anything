@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     public enum Api { None, DirectDraw, D3D8, D3D9, D3D11 }
 

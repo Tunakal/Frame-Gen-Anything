@@ -1,7 +1,7 @@
 // How many images per second the screen shows.
 using System.Runtime.InteropServices;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     static class Display
     {

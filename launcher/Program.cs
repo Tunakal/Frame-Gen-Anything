@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     static class EntryPoint
     {

@@ -1,4 +1,4 @@
-# Frame Gen Anything
+# InBetween
 
 Frame generation for old games. It computes the motion between two frames and shows a new frame in between: 60 fps becomes 120.
 It only looks at the image, so games need no support for it, and it runs on any GPU vendor.
@@ -6,7 +6,7 @@ It only looks at the image, so games need no support for it, and it runs on any 
 **Early version.** Tried in one real game so far (Borderlands 2).
 
 ## Launcher
-`FrameGenAnything.exe` lists your Steam, Epic and GOG games, sees which DirectX version they use, and installs or uninstalls with one click.
+`InBetween.exe` lists your Steam, Epic and GOG games, sees which DirectX version they use, and installs or uninstalls with one click.
 Any other game: **Add a game**, then pick its .exe.
 
 - It downloads dgVoodoo2 and ReShade from their makers and checks them against a fixed SHA-256.
@@ -47,7 +47,7 @@ Visual Studio 2022 with C++, the Windows SDK and the .NET SDK. In Git Bash:
 sh build.sh
 dotnet build launcher -c Release
 ```
-The launcher is `launcher/bin/Release/net48/FrameGenAnything.exe`; the add-ons are inside it. Tests: `sh tests/launcher.sh`.
+The launcher is `launcher/bin/Release/net48/InBetween.exe`; the add-ons are inside it. Tests: `sh tests/launcher.sh`.
 Details, measurements and open problems: [NOTES.md](NOTES.md)
 
 ## Credits

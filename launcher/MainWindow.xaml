@@ -1,5 +1,5 @@
-<Window x:Class="FrameGenAnything.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Frame Gen Anything" Width="1312" Height="820" MinWidth="960" MinHeight="600" WindowStartupLocation="CenterScreen" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop" PreviewKeyDown="OnKey"
+<Window x:Class="InBetween.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="InBetween" Width="1312" Height="820" MinWidth="960" MinHeight="600" WindowStartupLocation="CenterScreen" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop" PreviewKeyDown="OnKey"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
   <WindowChrome.WindowChrome><WindowChrome CaptionHeight="60" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" ResizeBorderThickness="6"/></WindowChrome.WindowChrome>
   <Window.Resources>
@@ -26,8 +26,8 @@
               <Rectangle Width="30" Height="30" RadiusX="7" RadiusY="7" Fill="{DynamicResource Accent}" Canvas.Left="10" Canvas.Top="7"/>
             </Canvas>
             <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="FRAME GEN" FontSize="20" FontWeight="Bold"/>
-              <TextBlock Text="ANYTHING" FontSize="14" Foreground="{DynamicResource Muted}"/>
+              <TextBlock Text="InBetween" FontSize="23" FontWeight="Bold"/>
+              <TextBlock Text="FRAME GENERATION" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="1,1,0,0"/>
             </StackPanel>
           </StackPanel>
           <Border DockPanel.Dock="Bottom" Style="{StaticResource Panel}" Padding="16,14">

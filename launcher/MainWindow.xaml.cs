@@ -13,7 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     public enum State { Scanning, Ready, Installed, Unsupported, Blocked }
 
@@ -109,8 +109,8 @@ namespace FrameGenAnything
             GroupSwitch.IsChecked = Settings.On("Group", true);
             HideSwitch.IsChecked = Settings.On("Hide", false);
             CoverSwitch.IsChecked = Settings.On("Covers", true);
-            SideVersion.Text = "Frame Gen Anything\nv" + Version;
-            AboutName.Text = "Frame Gen Anything " + Version;
+            SideVersion.Text = "InBetween\nv" + Version;
+            AboutName.Text = "InBetween " + Version;
             DataPath.Text = Games.DataDir;
             Log.ItemsSource = log;
             FillFilters();
@@ -678,6 +678,6 @@ namespace FrameGenAnything
         void OnHide(object sender, RoutedEventArgs e) { Settings.Set("Hide", HideSwitch.IsChecked == true); Filter(); }
         void OnCovers(object sender, RoutedEventArgs e) => Settings.Set("Covers", CoverSwitch.IsChecked == true);
         void OnOpenData(object sender, RoutedEventArgs e) => Start(Games.DataDir);
-        void OnGitHub(object sender, RoutedEventArgs e) => Start("https://github.com/Tunakal/Frame-Gen-Anything");
+        void OnGitHub(object sender, RoutedEventArgs e) => Start("https://github.com/Tunakal/InBetween");
     }
 }

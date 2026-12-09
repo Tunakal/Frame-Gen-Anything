@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     public class Game
     {
@@ -21,7 +21,17 @@ namespace FrameGenAnything
 
     static class Games
     {
-        public static string DataDir => Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrameGenAnything")).FullName;
+        public static string DataDir => dataDir.Value;
+        // The launcher was called Frame Gen Anything before: its settings, history and covers move over once.
+        static readonly Lazy<string> dataDir = new Lazy<string>(() =>
+        {
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string dir = Path.Combine(local, "InBetween"), old = Path.Combine(local, "FrameGenAnything");
+            if (!Directory.Exists(dir) && Directory.Exists(old))
+                try { Directory.Move(old, dir); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } // in use: start fresh
+            return Directory.CreateDirectory(dir).FullName;
+        });
         static string ManualFile => Path.Combine(DataDir, "games.txt");
         public static string ComponentsDir => Directory.CreateDirectory(Path.Combine(DataDir, "components")).FullName;
 

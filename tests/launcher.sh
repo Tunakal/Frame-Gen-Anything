@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs into fake games with the launcher, plays them, uninstalls. Run from Git Bash after build.sh and dotnet build.
 cd "$(dirname "$0")/.." || exit 1
-L="$PWD/launcher/bin/Release/net48/FrameGenAnything.exe"; W="$(pwd -W)/run/lt"; rm -rf run/lt; mkdir -p run/lt
+L="$PWD/launcher/bin/Release/net48/InBetween.exe"; W="$(pwd -W)/run/lt"; rm -rf run/lt; mkdir -p run/lt
 i() { "$L" --install "$W/$1" $2 run/o.txt; echo "  install rc=$? $(cat run/o.txt)"; }
 u() { "$L" --uninstall "$W/$1" run/o.txt; echo "  uninstall rc=$? $(cat run/o.txt)"; }
 game() { # folder program arguments api

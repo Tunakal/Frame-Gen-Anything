@@ -12,7 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     static class Look
     {
@@ -174,7 +174,7 @@ namespace FrameGenAnything
             if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != "https" || !u.Host.EndsWith(".epicgames.com")) return null;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var part = file + "." + Guid.NewGuid().ToString("N");
-            using (var web = new WebClient()) { web.Headers["User-Agent"] = "FrameGenAnything"; web.DownloadFile(u.AbsoluteUri + (wide ? "?w=1280&h=720&resize=1" : "?w=480&h=640&resize=1"), part); }
+            using (var web = new WebClient()) { web.Headers["User-Agent"] = "InBetween"; web.DownloadFile(u.AbsoluteUri + (wide ? "?w=1280&h=720&resize=1" : "?w=480&h=640&resize=1"), part); }
             if (File.Exists(file)) File.Delete(part); else File.Move(part, file);
             return file;
         }

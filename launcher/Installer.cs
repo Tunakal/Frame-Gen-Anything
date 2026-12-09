@@ -11,14 +11,18 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     /// <summary>A problem the user can understand. Already translated.</summary>
     public class UserException : Exception { public UserException(string m) : base(m) { } }
 
     static class Installer
     {
-        const string ManifestName = "frame-gen-anything.txt"; // one line per file: sha256 *relative path
+        const string ManifestName = "inbetween.txt"; // one line per file: sha256 *relative path
+        const string OldManifestName = "frame-gen-anything.txt"; // written before the launcher was renamed; still read
+
+        // The list in this folder, under the new name or the old one; null if there is none.
+        static string ManifestPath(string dir) => new[] { ManifestName, OldManifestName }.Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists);
 
         // Not ours to redistribute, so they come from their makers. Pinned: a different file is refused.
         public class Component { public string Name, Url, Sha, File; public double MB; }
@@ -38,7 +42,7 @@ namespace FrameGenAnything
             byte[] data;
             try
             {
-                using (var web = new WebClient()) { web.Headers["User-Agent"] = "FrameGenAnything"; data = web.DownloadData(c.Url); }
+                using (var web = new WebClient()) { web.Headers["User-Agent"] = "InBetween"; data = web.DownloadData(c.Url); }
             }
             catch (WebException e) { throw new UserException(T.Get("download", c.Name, e.Message)); }
             if (Hash(data) != c.Sha) throw new UserException(T.Get("hash", c.Name));
@@ -114,15 +118,15 @@ namespace FrameGenAnything
 
         static Dictionary<string, string> Manifest(string dir)
         {
-            var path = Path.Combine(dir, ManifestName);
+            var path = ManifestPath(dir);
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (File.Exists(path))
+            if (path != null)
                 foreach (var m in File.ReadAllLines(path).Select(l => Regex.Match(l, @"^([0-9a-f]{64}) \*([\w.\\-]+)$")).Where(m => m.Success))
                     if (!m.Groups[2].Value.Contains("..") && !Path.IsPathRooted(m.Groups[2].Value)) map[m.Groups[2].Value] = m.Groups[1].Value;
             return map;
         }
 
-        public static bool IsInstalled(string exe) => File.Exists(Path.Combine(Path.GetDirectoryName(exe), ManifestName));
+        public static bool IsInstalled(string exe) => ManifestPath(Path.GetDirectoryName(exe)) != null;
 
         static void RefuseIfRunning(string dir)
         {
@@ -154,7 +158,8 @@ namespace FrameGenAnything
                 // An update to another API must not leave the old one's files behind.
                 foreach (var f in old.Keys.Where(f => !files.ContainsKey(f) && File.Exists(Path.Combine(dir, f)) && Ours(f))) File.Delete(Path.Combine(dir, f));
                 // First the list, then the files: if this stops half way, uninstall still knows everything.
-                File.WriteAllLines(Path.Combine(dir, ManifestName), new[] { "Files installed by Frame Gen Anything. Uninstall with the launcher." }.Concat(files.Select(f => Hash(f.Value) + " *" + f.Key)));
+                File.WriteAllLines(Path.Combine(dir, ManifestName), new[] { "Files installed by InBetween (frame generation). Uninstall with its launcher." }.Concat(files.Select(f => Hash(f.Value) + " *" + f.Key)));
+                File.Delete(Path.Combine(dir, OldManifestName)); // the new list replaces the one from before the rename
                 foreach (var f in files)
                 {
                     var path = Path.Combine(dir, f.Key);
@@ -184,6 +189,7 @@ namespace FrameGenAnything
                 var sub = Path.Combine(dir, "dx9fg");
                 if (Directory.Exists(sub) && !Directory.EnumerateFileSystemEntries(sub).Any()) Directory.Delete(sub);
                 File.Delete(Path.Combine(dir, ManifestName));
+                File.Delete(Path.Combine(dir, OldManifestName));
             });
             return kept;
         }

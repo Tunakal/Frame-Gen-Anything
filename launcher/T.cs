@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 
-namespace FrameGenAnything
+namespace InBetween
 {
     static class T
     {

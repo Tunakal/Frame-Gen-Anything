@@ -24,8 +24,8 @@
 using Microsoft::WRL::ComPtr;
 namespace rs = reshade::api;
 
-extern "C" __declspec(dllexport) const char *NAME = "DX9 FrameGen";
-extern "C" __declspec(dllexport) const char *DESCRIPTION = "Frame generation for old games, 2x to 4x. Keys (changeable in ReShade.ini): F9 on/off, F10 pacing marker, F8 worker thread, F11 record CSV, F7 save images.";
+extern "C" __declspec(dllexport) const char *NAME = "InBetween";
+extern "C" __declspec(dllexport) const char *DESCRIPTION = "InBetween: frame generation for old games, 2x to 4x. Keys (changeable in ReShade.ini): F9 on/off, F10 pacing marker, F8 worker thread, F11 record CSV, F7 save images.";
 
 namespace {
 

@@ -1,4 +1,4 @@
-# dx9-framegen: notes
+# InBetween: notes (project folder dx9-framegen)
 
 Frame generation for old games. 32-bit, any GPU vendor, image only (no game data needed).
 `game (D3D9) -> dgVoodoo -> D3D11 -> ReShade (dxgi.dll) -> dx9fg.addon32`
@@ -100,12 +100,15 @@ dgVoodoo D3D9 touches the swap chain's back buffer only near Present, so the wor
 (plain D3D11) falls back to the old way. Passed: 15 restarts, 200 s soak, resolution changes, D3D8/D3D7/DirectDraw/D3D11. Real game: not yet.
 
 ## Launcher (launcher/, C# WPF, .NET Framework 4.8)
-Installed files are listed with hashes in `frame-gen-anything.txt` in the game's folder; that list is the only thing uninstall trusts.
+Installed files are listed with hashes in `inbetween.txt` in the game's folder; that list is the only thing uninstall trusts.
+Installs made before the rename have `frame-gen-anything.txt`: still read, replaced on reinstall, deleted on uninstall.
+The project was called Frame Gen Anything until 0.2.0.5. The launcher's own folder moves from %LOCALAPPDATA%\FrameGenAnything
+to %LOCALAPPDATA%\InBetween on its first start.
 `--scan out.txt`, `--install game.exe Api out.txt`, `--uninstall game.exe out.txt` exist for tests.
 Guessing the API: imports of the program, else of DLLs beside it, else names in the file. Only the first is reliable for 64-bit DirectX 9.
 
 ## Launcher window (redesign)
 
 - Style.xaml = look of the controls; Look.cs = colours, launcher settings, history, covers; texts reach the XAML as `{DynamicResource t.key}`, colours by name, so theme and language change live. A style and a colour must not share a key: the window then crashes at start.
-- Covers: Steam's are on the disk (appcache/librarycache, two layouts); Epic's addresses are in catcache.bin (base64 JSON), downloaded once to %LOCALAPPDATA%\FrameGenAnything\covers.
+- Covers: Steam's are on the disk (appcache/librarycache, two layouts); Epic's addresses are in catcache.bin (base64 JSON), downloaded once to %LOCALAPPDATA%\InBetween\covers.
 - A 64-bit program that imports only d3d9 but mentions d3d12 or vulkan-1 is not DirectX 9 (RDR2).
