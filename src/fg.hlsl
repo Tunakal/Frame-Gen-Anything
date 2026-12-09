@@ -1,7 +1,7 @@
 // Image-only frame interpolation, cs_5_0.
 // 1. Flow twice: anchored at the newest frame (where did this block come from?) and at the previous one (where did it go?).
 //    Both store v in full resolution pixels, prev -> cur.
-// 2. SPLAT both onto the middle frame. Each middle cell keeps two candidates: the one that moves least like its
+// 2. SPLAT both onto the frame at time phase (0.5 = the middle). Each middle cell keeps two candidates: the one that moves least like its
 //    surroundings (a bar, a character, the HUD) and the one that moves most like them.
 // 3. INTERP picks per pixel the candidate whose two ends match best in colour.
 #define CUT_LIMIT 0.15
@@ -13,7 +13,8 @@ cbuffer CB : register(b0)
 	float px;                // full resolution pixels per luma texel of this level
 	uint coarsest, finest, has_history;
 	float2 anchor;           // (1,0): block sits in cur, (0,1): in prev
-	float2 pad;
+	float phase;             // where the made frame sits between prev (0) and cur (1)
+	float pad;
 };
 SamplerState smp : register(s0); // linear clamp
 static const float kCell = 4;    // luma texels per flow cell
@@ -165,7 +166,8 @@ void put(uint2 id, float4 f, float side, uint source)
 	const float2 dev = f.xy - regional.SampleLevel(smp, uv, 0).xy;
 	const uint pri = uint(min(length(dev), 63) * 16);
 	const uint code = pri << 18 | source << 17 | (id.y * grid.x + id.x);
-	const float2 m = (uv + side * f.xy * 0.5 * inv_size) * luma_size / kCell - 0.5;
+	// side -1: the block sits in cur and is (1 - phase) of its way back; side +1: it sits in prev and is phase of its way on
+	const float2 m = (uv + side * f.xy * (side < 0 ? 1 - phase : phase) * inv_size) * luma_size / kCell - 0.5;
 	const int2 base = int2(floor(m));
 	[unroll] for (int i = 0; i < 4; ++i)
 	{
@@ -241,7 +243,7 @@ bool outside(float2 p) { return any(p < 0) || any(p > size) || hud.SampleLevel(s
 static const float2 kTap[5] = { float2(0,0), float2(1.5,0.5), float2(-0.5,1.5), float2(-1.5,-0.5), float2(0.5,-1.5) };
 float err(float2 p, float2 v)
 {
-	const float2 a = p - v * 0.5, b = p + v * 0.5;
+	const float2 a = p - v * phase, b = p + v * (1 - phase);
 	const int hidden = int(outside(a)) + int(outside(b));
 	if (hidden) return hidden * 0.03; // cannot be checked
 	float s = 0;
@@ -278,12 +280,13 @@ float2 decode(uint code, uint gx)
 		const float x = err(p, v);
 		if (x < score) score = e = x, best = v;
 	}
-	const float2 a = p - best * 0.5, b = p + best * 0.5;
+	const float2 a = p - best * phase, b = p + best * (1 - phase);
 	// Where the two sides disagree something is being covered (only in prev) or uncovered (only in cur).
 	const float2 d = 1.5 / float2(g);
 	const float div = (flow_c.SampleLevel(smp, u + float2(d.x, 0), 0).x - flow_c.SampleLevel(smp, u - float2(d.x, 0), 0).x
 		+ flow_c.SampleLevel(smp, u + float2(0, d.y), 0).y - flow_c.SampleLevel(smp, u - float2(0, d.y), 0).y);
-	float t = 0.5 + 0.5 * smoothstep(0.02, 0.10, e) * clamp(div / 4, -1, 1);
+	const float lean = smoothstep(0.02, 0.10, e) * clamp(div / 4, -1, 1); // towards cur (+) or prev (-)
+	float t = phase + lean * (lean > 0 ? 1 - phase : phase);
 	if (outside(a) && outside(b)) { dst[id.xy] = float4(C(p), 1); return; } // both ends hidden
 	if (outside(a)) t = 1;
 	else if (outside(b)) t = 0;

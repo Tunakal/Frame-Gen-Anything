@@ -1,10 +1,11 @@
-// dx9-framegen: the ReShade add-on. Shows an interpolated frame before every real one, evenly spaced.
+// dx9-framegen: the ReShade add-on. Shows 1-3 interpolated frames before every real one (2x-4x), evenly spaced.
 //
-// The pacing idea:
-//   reshade_present  (before the game's Present): save the real frame, WAIT FOR THE GPU, hold to the base fps slot.
-//   game's Present   -> first image  (the interpolated frame)
-//   finish_present   (after it): hand the real frame to a worker thread, which copies it back half a period later and
-//                    presents it -> second image. The game meanwhile works on its next frame. See Job for the rules.
+// The pacing idea, for N = Multiplier:
+//   reshade_present  (before the game's Present): save the real frame, make the N-1 in-between frames, WAIT FOR THE GPU,
+//                    hold to the base fps slot.
+//   game's Present   -> first image  (the first in-between frame)
+//   finish_present   (after it): hand the rest to a worker thread, which shows them 1/N, 2/N ... of a period later,
+//                    the real frame last. The game meanwhile works on its next frame. See Job for the rules.
 // Waiting for the GPU first matters: otherwise the first image reaches the screen late and the second on time.
 #include <reshade.hpp>
 #include <d3d11_4.h>
@@ -24,7 +25,7 @@ using Microsoft::WRL::ComPtr;
 namespace rs = reshade::api;
 
 extern "C" __declspec(dllexport) const char *NAME = "DX9 FrameGen";
-extern "C" __declspec(dllexport) const char *DESCRIPTION = "Frame generation for DX9 games. F8: worker thread on/off, F9: on/off, F10: pacing marker, F11: record CSV, F7: save images.";
+extern "C" __declspec(dllexport) const char *DESCRIPTION = "Frame generation for old games, 2x to 4x. Keys (changeable in ReShade.ini): F9 on/off, F10 pacing marker, F8 worker thread, F11 record CSV, F7 save images.";
 
 namespace {
 
@@ -71,35 +72,46 @@ bool g_enabled = true, g_marker = false, g_interpolate = true; // Interpolate=0:
 float g_base_fps = 60.0f; // 0 = do not cap
 uint32_t g_buffers = 3, g_latency = 0; // 0 = leave the game's value
 int g_auto_record = 0;    // 1 = record one CSV on its own, 300 frames after start (for tests)
+uint32_t g_parts = 2;     // Multiplier: frames on the screen per real frame, 2..4
+// Keys, as Windows virtual-key codes: KeyToggle, KeyMarker, KeyWorker, KeyRecord, KeyImages
+uint32_t g_key_toggle = VK_F9, g_key_marker = VK_F10, g_key_worker = VK_F8, g_key_record = VK_F11, g_key_images = VK_F7;
 HMODULE g_module = nullptr;
 constexpr size_t kRecordFrames = 600;
 
-struct Sample { double gpu_wait, first, second, due, start; }; // due: when the wait should end, start: when it did. // second = 0 when no extra frame was shown
+struct Sample { double gpu_wait, first, second, due, start; }; // second: when the real frame was shown (0 = not); due: when it should have been, start: when its wait ended
 
-// One second image, waiting for its time. Exactly one side takes it, by moving state from queued to taken:
-//   worker: at due time, and only while it holds the D3D11 lock;
-//   game:   before it touches the back buffer, where our copy would destroy its picture. Then it waits and presents itself.
-// If neither did when the game calls Present, the image is dropped. That runs under ReShade's hold of the D3D11 lock, so
-// waiting for the worker there would deadlock; holding the lock also proves that the worker is not in the middle of it.
+// The images still to show after the game's Present, each waiting for its time: the other in-between frames, then the
+// real one. Exactly one side takes each, by moving next from k to k+1:
+//   worker: at its due time, and only while it holds the D3D11 lock;
+//   game:   before it touches the back buffer, where our copy would destroy its picture. Then it waits and presents the
+//           rest itself.
+// What is left when the game calls Present is dropped. That runs under ReShade's hold of the D3D11 lock, so waiting for
+// the worker there would deadlock; holding the lock also proves that the worker is not in the middle of an image.
 struct Job
 {
-	enum { queued, taken };
-	std::atomic<int> state = queued;
+	static constexpr int kMax = 3;
+	std::atomic<int> next = 0;
+	int count = 0;
 	IDXGISwapChain *swapchain = nullptr;
 	ComPtr<ID3D11DeviceContext> context;
 	ComPtr<ID3D11Multithread> lock;
-	ComPtr<ID3D11Texture2D> image, white, black;
+	ComPtr<ID3D11Texture2D> image[kMax], white, black;
+	double due[kMax] = {};
 	UINT flags = 0;
-	double first = 0, due = 0, start = 0, second = 0; // second = 0: not shown
+	double first = 0, start = 0, second = 0; // of the real frame, the last image; second = 0: not shown
+	double period = 0; // until the next real frame should come
 	bool by_worker = false;
 	HRESULT hr = S_OK;
-	bool take() { int expected = queued; return state.compare_exchange_strong(expected, taken); }
+	bool take(int k) { return next.compare_exchange_strong(k, k + 1); }
+	int take_all() { return count - (std::min)(next.exchange(count), count); } // how many were left
 };
 std::mutex g_job_mutex;
 std::shared_ptr<Job> g_job;
 std::atomic<bool> g_waiting = false; // quick check: is there a job at all?
 std::atomic<ID3D11Resource *> g_back = nullptr; // the back buffer, only for comparing
 std::atomic<double> g_touch = 0; // when the game first touched it this frame
+// How long the game works on after it got its back buffer back, until its next Present (smoothed).
+std::atomic<double> g_settled = 0, g_work = 0;
 HANDLE g_wake = nullptr, g_thread = nullptr;
 std::atomic<bool> g_stop = false;
 struct Counts { int worker, game, dropped; double touch, frames; } g_counts = {};
@@ -115,6 +127,7 @@ struct State
 	Sample sample = {};
 	std::shared_ptr<Job> job;
 	double gpu_wait = 0, first = 0, interval = 0;
+	UINT made = 0; // in-between frames made for this real one
 	uint64_t frames = 0;
 	bool recording = false;
 	std::vector<Sample> window, record;
@@ -142,8 +155,8 @@ void print_stats(std::vector<Sample> &s)
 		INFO("base %.1f fps | first->second median %.2f p99 %.2f ms | second->first median %.2f p99 %.2f ms | gpu wait %.2f ms",
 			fps, pct(a, .5), pct(a, .99), pct(b, .5), pct(b, .99), gpu);
 		if (g_counts.frames > 0)
-			INFO("  second image: %d by worker, %d by game, %d dropped | game touches the back buffer after %.2f ms",
-				g_counts.worker, g_counts.game, g_counts.dropped, g_counts.touch / g_counts.frames);
+			INFO("  last image: %d by worker, %d by game, %d dropped | game touches the back buffer after %.2f ms, works %.2f ms after it got it back",
+				g_counts.worker, g_counts.game, g_counts.dropped, g_counts.touch / g_counts.frames, g_work.load());
 	}
 	g_counts = {};
 	s.clear();
@@ -290,20 +303,23 @@ bool get_back(State &st, ComPtr<ID3D11Texture2D> &back, ComPtr<ID3D11Device> &de
 	return true;
 }
 
-// ---------------------------------------------------------------- the second image
-void show(Job &job)
+// ---------------------------------------------------------------- the images after the first
+void show(Job &job, int k)
 {
-	job.start = now_ms();
+	const bool real = k == job.count - 1;
+	if (real)
+		job.start = now_ms();
 	{
 		ComPtr<ID3D11Texture2D> back;
 		if (FAILED(job.hr = job.swapchain->GetBuffer(0, IID_PPV_ARGS(&back))))
 			return;
-		job.context->CopyResource(back.Get(), job.image.Get());
-		draw_marker(job.context.Get(), back.Get(), job.black.Get(), job.white.Get());
+		job.context->CopyResource(back.Get(), job.image[k].Get());
+		draw_marker(job.context.Get(), back.Get(), job.black.Get(), real ? job.white.Get() : job.black.Get());
 	}
 	// This is the original swap chain, so the call does not come back to ReShade or to us.
 	job.hr = job.swapchain->Present(0, job.flags);
-	job.second = now_ms();
+	if (real)
+		job.second = now_ms();
 }
 
 std::shared_ptr<Job> current_job()
@@ -318,16 +334,19 @@ DWORD WINAPI worker(void *)
 	while (WaitForSingleObject(g_wake, INFINITE) == WAIT_OBJECT_0 && !g_stop)
 	{
 		const std::shared_ptr<Job> job = current_job();
-		if (job == nullptr || job->state != Job::queued)
+		if (job == nullptr)
 			continue;
-		wait_until(job->due);
-		job->lock->Enter();
-		if (job->take())
+		for (int k = job->next; k < job->count && !g_stop; ++k)
 		{
-			job->by_worker = true;
-			show(*job);
+			wait_until(job->due[k]);
+			job->lock->Enter();
+			const bool mine = job->take(k);
+			if (mine)
+				job->by_worker = true, show(*job, k);
+			job->lock->Leave();
+			if (!mine)
+				break; // the game took over
 		}
-		job->lock->Leave();
 	}
 	// We hold a reference on this DLL, so that ReShade cannot unload it under our feet.
 	FreeLibraryAndExitThread(g_module, 0);
@@ -360,17 +379,35 @@ void stop_worker()
 	g_thread = nullptr;
 }
 
-// Game side: make sure the second image is on its way. Returns after it was shown, by whoever.
-void settle(Job &job)
+// Game side: make sure all images are on their way. Returns after they were shown, by whoever.
+// hurry: the game wants its back buffer now. The game still needs g_work for the rest of its frame, so we must be done
+// by the deadline, or the base fps drops. In-between frames due later are skipped, and the real frame comes at the
+// deadline at the latest: fewer or unevenly spaced images, but the base fps holds. Without hurry (no worker) every
+// image keeps its time.
+void settle(Job &job, bool hurry)
 {
-	if (job.take())
-	{
-		wait_until(job.due);
-		show(job);
-	}
-	else
-		job.lock->Enter(), job.lock->Leave(); // the worker is at it: wait until it lets go
+	const double deadline = job.first + job.period + 0.5 - g_work;
+	for (int k; (k = job.next) < job.count;)
+		if (job.take(k))
+		{
+			job.by_worker = false;
+			const int last = job.count - 1;
+			if (hurry && k < last && job.due[k] > deadline)
+			{
+				job.take_all(); // the frames from k on are skipped
+				job.due[last] = job.due[k];
+				k = last;
+			}
+			if (hurry && k == last)
+				job.due[k] = (std::min)(job.due[k], deadline);
+			wait_until(job.due[k]);
+			show(job, k);
+		}
+		else
+			job.lock->Enter(), job.lock->Leave(); // the worker is at it: wait until it lets go
 	g_waiting = false;
+	if (hurry)
+		g_settled = now_ms();
 }
 
 // The game is about to use this resource. Back buffer? Then the second image has to go first.
@@ -383,7 +420,7 @@ bool touch(ID3D11Resource *resource)
 	if (!g_waiting)
 		return false;
 	if (const std::shared_ptr<Job> job = current_job())
-		settle(*job);
+		settle(*job, true);
 	return true;
 }
 
@@ -453,8 +490,10 @@ void on_destroy_swapchain(rs::swapchain *swapchain, bool)
 	if (it != g_states.end())
 	{
 		if (const std::shared_ptr<Job> job = it->second.job)
-			if (!job->take())
-				job->lock->Enter(), job->lock->Leave();
+		{
+			job->take_all(); // then wait until the worker lets go of an image it may be showing
+			job->lock->Enter(), job->lock->Leave();
+		}
 		{
 			const std::lock_guard<std::mutex> guard(g_job_mutex);
 			g_job.reset();
@@ -481,11 +520,11 @@ void on_present(rs::command_queue *, rs::swapchain *swapchain, const rs::rect *,
 	g_waiting = false;
 	if (job != nullptr)
 	{
-		const bool dropped = job->take(); // the back buffer already holds the next frame: too late
+		const bool dropped = job->take_all() > 0; // the back buffer already holds the next frame: too late
 		(dropped ? g_counts.dropped : job->by_worker ? g_counts.worker : g_counts.game) += 1;
 		g_counts.frames += 1;
 		g_counts.touch += (g_touch != 0 ? g_touch.load() : now_ms()) - job->first;
-		st.sample.second = job->second, st.sample.due = job->due, st.sample.start = job->start;
+		st.sample.second = job->second, st.sample.due = job->due[job->count - 1], st.sample.start = job->start;
 		if (FAILED(job->hr))
 		{
 			st.failed = true;
@@ -506,27 +545,35 @@ void on_reshade_present(rs::effect_runtime *runtime)
 	if (st.swapchain == nullptr)
 		st.swapchain = reinterpret_cast<IDXGISwapChain *>(t_current->get_native());
 
-	if (runtime->is_key_pressed(VK_F9))
+	if (const double settled = g_settled.exchange(0); settled != 0)
+	{
+		const double work = (std::min)(now_ms() - settled, 50.0);
+		g_work = g_work == 0 ? work : g_work * 0.8 + work * 0.2;
+	}
+
+	const auto pressed = [&](uint32_t key) { return key != 0 && runtime->is_key_pressed(int(key)); };
+	if (pressed(g_key_toggle))
 	{
 		g_enabled = !g_enabled;
 		st.window.clear();
 		st.fg.reset();
 		INFO("frame gen %s", g_enabled ? "on" : "off");
 	}
-	if (runtime->is_key_pressed(VK_F8))
+	if (pressed(g_key_worker))
 	{
 		g_async = !g_async;
 		st.window.clear();
 		g_counts = {};
 		INFO("worker thread %s", g_async ? "on" : "off");
 	}
-	if (runtime->is_key_pressed(VK_F10))
+	if (pressed(g_key_marker))
 		g_marker = !g_marker;
-	if ((runtime->is_key_pressed(VK_F11) || (g_auto_record != 0 && st.frames == 300)) && !st.recording)
+	if ((pressed(g_key_record) || (g_auto_record != 0 && st.frames == 300)) && !st.recording)
 		st.record.clear(), st.record.reserve(kRecordFrames), st.recording = true;
 	++st.frames;
 
 	st.pending = false;
+	st.made = 0;
 	st.gpu_wait = 0;
 	st.in_frame = true;
 
@@ -542,10 +589,11 @@ void on_reshade_present(rs::effect_runtime *runtime)
 		else
 		{
 			st.fg.push(context.Get(), back.Get());
-			if (g_interpolate)
-				if (ID3D11Texture2D *image = st.fg.generate(context.Get()))
+			st.made = g_interpolate ? st.fg.generate(context.Get(), g_parts) : 0;
+			if (st.made > 0)
+				if (ID3D11Texture2D *image = st.fg.output(0))
 				{
-					if (runtime->is_key_pressed(VK_F7) || (g_auto_record != 0 && st.frames == 290))
+					if (pressed(g_key_images) || (g_auto_record != 0 && st.frames == 290))
 					{
 						dump_image(device.Get(), context.Get(), st.fg.previous(), L"1-previous");
 						dump_image(device.Get(), context.Get(), image, L"2-generated");
@@ -598,16 +646,22 @@ void on_finish_present(rs::command_queue *, rs::swapchain *swapchain)
 	BOOL fullscreen = FALSE;
 	st.swapchain->GetFullscreenState(&fullscreen, nullptr);
 	job->swapchain = st.swapchain;
-	job->image = st.fg.newest(), job->white = st.white, job->black = st.black;
+	// With frame repeats only (Interpolate=0, or no frame before) the real frame is shown again, as in 2x.
+	const int parts = st.made > 0 ? int(st.made) + 1 : 2;
+	const double period = (std::min)((std::max)(target, st.interval), 50.0);
+	for (int k = 1; k < parts; ++k)
+		job->image[k - 1] = k + 1 < parts ? st.fg.output(UINT(k)) : st.fg.newest(), job->due[k - 1] = first + period * k / parts;
+	job->count = parts - 1;
+	job->white = st.white, job->black = st.black;
 	job->flags = fullscreen ? 0 : st.present_flags;
 	job->first = first;
-	job->due = first + (std::min)((std::max)(target, st.interval), 50.0) * 0.5;
+	job->period = target > 0 ? target : period; // the next real frame is due at the base fps, not later
 	st.job = job;
 	g_back = back.Get();
 	g_touch = 0;
 	if (!g_async || fullscreen || !start_worker())
 	{
-		settle(*job);
+		settle(*job, false);
 		return;
 	}
 	// ReShade restores this flag after its own work, so it has to be set out here.
@@ -638,6 +692,18 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 		reshade::get_config_value(nullptr, "DX9FG", "Buffers", g_buffers);
 		reshade::get_config_value(nullptr, "DX9FG", "FrameLatency", g_latency);
 		reshade::get_config_value(nullptr, "DX9FG", "AutoRecord", g_auto_record);
+		reshade::get_config_value(nullptr, "DX9FG", "Multiplier", g_parts);
+		g_parts = (std::min)((std::max)(g_parts, 2u), 4u);
+		reshade::get_config_value(nullptr, "DX9FG", "KeyToggle", g_key_toggle);
+		reshade::get_config_value(nullptr, "DX9FG", "KeyMarker", g_key_marker);
+		reshade::get_config_value(nullptr, "DX9FG", "KeyWorker", g_key_worker);
+		reshade::get_config_value(nullptr, "DX9FG", "KeyRecord", g_key_record);
+		reshade::get_config_value(nullptr, "DX9FG", "KeyImages", g_key_images);
+		// A test key must not do something else as well: the player's keys win.
+		for (uint32_t *k : { &g_key_worker, &g_key_record, &g_key_images })
+			if (*k == g_key_toggle || *k == g_key_marker)
+				*k = 0;
+		INFO("%ux frame generation, keys: on/off %u, marker %u", g_parts, g_key_toggle, g_key_marker);
 		reshade::register_event<reshade::addon_event::create_swapchain>(on_create_swapchain);
 		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(on_bind_targets);
 		reshade::register_event<reshade::addon_event::clear_render_target_view>(on_clear);

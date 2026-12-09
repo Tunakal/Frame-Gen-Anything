@@ -87,7 +87,15 @@ namespace FrameGenAnything
         class Group { public string Name { get; set; } public List<Card> Items { get; set; } }
         class Choice { public string Text; public Func<Card, bool> Fits; public override string ToString() => Text; }
         class ApiItem { public Api Api; public override string ToString() => Target.ApiName(Api); }
-        class FpsItem { public string Value; public override string ToString() => Value == "0" ? T.Get("nocap") : Value + " → " + (double.Parse(Value, CultureInfo.InvariantCulture) * 2) + " fps"; }
+        class FpsItem
+        {
+            public string Value; public int Parts;
+            public double Out => double.Parse(Value, CultureInfo.InvariantCulture) * Parts;
+            public override string ToString() => Value == "0" ? T.Get("nocap") : Value + " → " + Out.ToString(CultureInfo.InvariantCulture) + " fps";
+        }
+        class PartsItem { public int Value; public override string ToString() => Value + "x"; }
+        static readonly Dictionary<string, int> DefaultKeys = new Dictionary<string, int> { ["KeyToggle"] = 0x78, ["KeyMarker"] = 0x79 }; // F9, F10
+        Button picking; // the key cap waiting for a key
 
         public MainWindow()
         {
@@ -125,6 +133,7 @@ namespace FrameGenAnything
 
         void OnKey(object sender, KeyEventArgs e)
         {
+            if (picking != null) { PickKey(e); return; }
             if (e.Key != Key.Escape) return;
             if (answer != null) Answer(false);
             else if (page == PageDetail && !Program.IsDropDownOpen && !ApiBox.IsDropDownOpen && !Fps.IsDropDownOpen) OnBack(null, null);
@@ -386,9 +395,10 @@ namespace FrameGenAnything
             ApiBox.SelectedItem = t == null ? null : ApiBox.Items.Cast<ApiItem>().FirstOrDefault(a => a.Api == t.Api);
             if (t != null)
             {
-                var now = Installer.GetSetting(t.Exe, "BaseFps") ?? "60";
-                Fps.ItemsSource = (Rates.Contains(now) ? Rates : Rates.Concat(new[] { now }).Where(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _))).Select(v => new FpsItem { Value = v }).ToList();
-                Fps.SelectedItem = Fps.Items.Cast<FpsItem>().FirstOrDefault(v => v.Value == now);
+                var parts = int.TryParse(Installer.GetSetting(t.Exe, "Multiplier"), out var p) ? Math.Max(2, Math.Min(4, p)) : 2;
+                Parts.ItemsSource = new[] { 2, 3, 4 }.Select(v => new PartsItem { Value = v }).ToList();
+                Parts.SelectedItem = Parts.Items.Cast<PartsItem>().First(v => v.Value == parts);
+                FillFps(t, parts);
             }
             filling = false;
             ShowState();
@@ -419,6 +429,7 @@ namespace FrameGenAnything
             Grid.SetColumn(SidePanel, Options.Visibility == Visibility.Visible ? 2 : 0); // alone, it takes the whole width
             Grid.SetColumnSpan(SidePanel, Options.Visibility == Visibility.Visible ? 1 : 3);
             Describe(t, here);
+            if (picking == null) ShowKeys(here);
             if (card.Risk != null) Set(T.Get("blocked"), "Bad", T.Get("blockedWhy", card.Risk));
             else if (card.Error != null) Set(T.Get("unsupported"), "Warn", T.Get("error", card.Error));
             else if (t == null) Set(T.Get("unsupported"), "Warn", T.Get("noexe"));
@@ -454,6 +465,7 @@ namespace FrameGenAnything
             {
                 facts.Add(new Fact { Key = T.Get("arch"), Value = Path.GetFileName(t.Exe) + " · " + (t.Is64 ? "64-bit" : "32-bit") });
                 facts.Add(new Fact { Key = T.Get("found"), Value = t.Found == "" ? T.Get("nothing") : t.Found });
+                if (here && Parts.SelectedItem is PartsItem m) facts.Add(new Fact { Key = T.Get("multiplier"), Value = m.ToString() });
                 if (here && Fps.SelectedItem is FpsItem f) facts.Add(new Fact { Key = T.Get("output"), Value = f.ToString() });
             }
             facts.Add(new Fact { Key = T.Get("folder"), Value = t == null ? card.Game.Root : Path.GetDirectoryName(t.Exe) });
@@ -526,10 +538,110 @@ namespace FrameGenAnything
                 HistoryItem.Add("uninstall", card.Name, Path.GetDirectoryName(t.Exe), Path.GetFileName(t.Exe));
         }
 
+        void FillFps(Target t, int parts)
+        {
+            var now = Installer.GetSetting(t.Exe, "BaseFps") ?? "60";
+            Fps.ItemsSource = (Rates.Contains(now) ? Rates : Rates.Concat(new[] { now }).Where(v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _))).Select(v => new FpsItem { Value = v, Parts = parts }).ToList();
+            Fps.SelectedItem = Fps.Items.Cast<FpsItem>().FirstOrDefault(v => v.Value == now);
+            FpsHint();
+        }
+
+        // What reaches the screen, against what the screen can show.
+        void FpsHint()
+        {
+            var hz = Display.RefreshRate();
+            if (!(Fps.SelectedItem is FpsItem f) || !(Parts.SelectedItem is PartsItem p)) { FpsNote.Text = ""; return; }
+            var over = f.Value != "0" && hz > 0 && f.Out > hz + 1;
+            FpsNote.Text = over ? T.Get("fpsOver", hz) : T.Get("fpsNote", p.Value, f.Value == "0" ? T.Get("nocap") : f.Out.ToString(CultureInfo.InvariantCulture) + " fps", hz > 0 ? hz.ToString() : "?");
+            FpsNote.SetResourceReference(TextBlock.ForegroundProperty, over ? "Warn" : "Muted");
+        }
+
+        void OnParts(object sender, SelectionChangedEventArgs e)
+        {
+            if (filling || !(Parts.SelectedItem is PartsItem p) || Current == null) return;
+            try
+            {
+                Installer.SetSetting(Current.Exe, "Multiplier", p.Value.ToString());
+                filling = true; FillFps(Current, p.Value); filling = false;
+                Say(T.Get("saved"), "Good"); Describe(Current, true);
+            }
+            catch (UserException x) { Say(x.Message, "Bad"); FillKeepApi(); }
+        }
+
+        // ---------------------------------------------------------------- keys in the game
+        static string KeyName(int vk)
+        {
+            var k = KeyInterop.KeyFromVirtualKey(vk);
+            var s = k == Key.None ? "0x" + vk.ToString("X2") : k.ToString();
+            return s.Length == 2 && s[0] == 'D' && char.IsDigit(s[1]) ? s.Substring(1) : s.StartsWith("Oem") ? s.Substring(3) : s;
+        }
+
+        int KeyOf(string setting) => int.TryParse(Installer.GetSetting(Current.Exe, setting), out var v) && v > 0 ? v : DefaultKeys[setting];
+
+        void ShowKeys(bool here)
+        {
+            foreach (var b in new[] { KeyToggleButton, KeyMarkerButton })
+            {
+                b.Content = here && Current != null ? KeyName(KeyOf((string)b.Tag)) : KeyName(DefaultKeys[(string)b.Tag]);
+                b.IsEnabled = here && !busy;
+            }
+            KeyReset.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
+            KeysHint.Text = T.Get(here ? "keysHint" : "keysLater");
+        }
+
+        void OnKeyPick(object sender, RoutedEventArgs e)
+        {
+            var b = (Button)sender;
+            if (picking != null) StopPicking();
+            picking = b;
+            b.Content = "…";
+            b.Uid = "waiting";
+            KeysHint.Text = T.Get("keysPress");
+            KeysHint.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        }
+
+        void StopPicking()
+        {
+            var b = picking;
+            picking = null;
+            b.Uid = "";
+            KeysHint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            ShowKeys(Current != null && Installer.IsInstalled(Current.Exe));
+        }
+
+        void PickKey(KeyEventArgs e)
+        {
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            var setting = (string)picking.Tag;
+            if (key == Key.Escape) { StopPicking(); return; }
+            var vk = KeyInterop.VirtualKeyFromKey(key);
+            if (vk == 0) return;
+            var other = setting == "KeyToggle" ? "KeyMarker" : "KeyToggle";
+            string problem = key == Key.Home ? T.Get("keyReserved", KeyName(vk)) : KeyOf(other) == vk ? T.Get("keyTaken", KeyName(vk)) : null;
+            StopPicking();
+            if (problem != null) { Say(problem, "Warn"); return; }
+            try { Installer.SetSetting(Current.Exe, setting, vk.ToString()); Say(T.Get("keySaved", KeyName(vk)), "Good"); }
+            catch (UserException x) { Say(x.Message, "Bad"); }
+            ShowKeys(true);
+        }
+
+        void OnKeyReset(object sender, RoutedEventArgs e)
+        {
+            if (Current == null) return;
+            try
+            {
+                foreach (var k in DefaultKeys) Installer.SetSetting(Current.Exe, k.Key, k.Value.ToString());
+                Say(T.Get("saved"), "Good");
+            }
+            catch (UserException x) { Say(x.Message, "Bad"); }
+            ShowKeys(true);
+        }
+
         void OnFps(object sender, SelectionChangedEventArgs e)
         {
             if (filling || !(Fps.SelectedItem is FpsItem f) || Current == null) return;
-            try { Installer.SetSetting(Current.Exe, "BaseFps", f.Value); Say(T.Get("saved"), "Good"); Describe(Current, true); }
+            try { Installer.SetSetting(Current.Exe, "BaseFps", f.Value); Say(T.Get("saved"), "Good"); Describe(Current, true); FpsHint(); }
             catch (UserException x) { Say(x.Message, "Bad"); }
         }
 

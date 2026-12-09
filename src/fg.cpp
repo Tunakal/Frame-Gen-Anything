@@ -12,7 +12,7 @@
 #include "interp.h"
 
 namespace {
-struct Constants { float size[2], inv[2], luma[2]; UINT grid[2]; float px; UINT coarsest, finest, history; float anchor[2], pad[2]; };
+struct Constants { float size[2], inv[2], luma[2]; UINT grid[2]; float px; UINT coarsest, finest, history; float anchor[2], phase, pad; };
 static_assert(sizeof(Constants) % 16 == 0);
 constexpr UINT kCell = 4;
 }
@@ -67,7 +67,7 @@ bool FrameGen::init(ID3D11Device *d, UINT w, UINT h, DXGI_FORMAT format)
 	}
 	w_ = w, h_ = h, count_ = 0;
 	for (Tex &t : color_) if (!make(d, t, w, h, res, view, false)) return false;
-	if (!make(d, out_, w, h, res, view, true)) return false;
+	for (Tex &t : out_) if (!make(d, t, w, h, res, view, true)) return false;
 	const DXGI_FORMAT f4 = DXGI_FORMAT_R16G16B16A16_FLOAT, f1 = DXGI_FORMAT_R8G8_UNORM;
 	if (!make(d, cut_, 1, 1, f4, f4, true)) return false;
 	levels_.clear();
@@ -106,6 +106,7 @@ void FrameGen::run(ID3D11DeviceContext *c, ID3D11ComputeShader *cs, std::initial
 		k.px = float(w_) / float(lv->luma[0].w), k.coarsest = index + 1 == levels_.size(), k.finest = index == 0, k.history = history_;
 	}
 	k.anchor[dir] = 1;
+	k.phase = phase_;
 	memcpy(m.pData, &k, sizeof(k));
 	c->Unmap(cb_.Get(), 0);
 	ID3D11UnorderedAccessView *none[2] = {}, *uav[2] = {};
@@ -138,9 +139,12 @@ void FrameGen::push(ID3D11DeviceContext *c, ID3D11Texture2D *frame)
 	++count_;
 }
 
-ID3D11Texture2D *FrameGen::generate(ID3D11DeviceContext *c)
+ID3D11Texture2D *FrameGen::generate(ID3D11DeviceContext *c) { return generate(c, 2) ? out_[0].tex.Get() : nullptr; }
+
+UINT FrameGen::generate(ID3D11DeviceContext *c, UINT parts)
 {
-	if (count_ < 2) return nullptr;
+	parts = (std::min)((std::max)(parts, 2u), kMaxParts);
+	if (count_ < 2) return 0;
 	Saved saved(c);
 	const UINT p = cur_ ^ 1;
 	history_ = count_ > 2;
@@ -159,12 +163,18 @@ ID3D11Texture2D *FrameGen::generate(ID3D11DeviceContext *c)
 	Level &l = levels_[0];
 	ID3D11ShaderResourceView *fc = l.flow[0][1].srv.Get(), *fp = l.flow[1][1].srv.Get(), *regional = levels_[3].flow[0][1].srv.Get();
 	run(c, cutcs_.Get(), { fc, fp }, { &cut_ }, 1, 1, &l, 0);
-	const UINT lo[4] = {}, hi[4] = { ~0u, ~0u, ~0u, ~0u };
-	c->ClearUnorderedAccessViewUint(front_.uav.Get(), lo);
-	c->ClearUnorderedAccessViewUint(rear_.uav.Get(), hi);
-	run(c, splat_.Get(), { fc, fp, regional }, { &front_, &rear_ }, groups(l.gw), groups(l.gh), &l, 0);
 	run(c, hudcs_.Get(), { color_[p].srv.Get(), color_[cur_].srv.Get(), cut_.srv.Get(), hud_[p].srv.Get() }, { &hud_[cur_] }, groups(w_), groups(h_), &l, 0);
 	run(c, fill_.Get(), { color_[p].srv.Get(), color_[cur_].srv.Get(), hud_[cur_].srv.Get() }, { &solid_ }, groups(w_), groups(h_), nullptr, 0);
-	run(c, interp_.Get(), { color_[p].srv.Get(), color_[cur_].srv.Get(), fc, fp, front_.srv.Get(), rear_.srv.Get(), cut_.srv.Get(), solid_.srv.Get() }, { &out_ }, groups(w_), groups(h_), nullptr, 0);
-	return out_.tex.Get();
+	// The motion is found once; only placing the blocks and picking the pixels depend on the moment.
+	for (UINT k = 1; k < parts; ++k)
+	{
+		phase_ = float(k) / float(parts);
+		const UINT lo[4] = {}, hi[4] = { ~0u, ~0u, ~0u, ~0u };
+		c->ClearUnorderedAccessViewUint(front_.uav.Get(), lo);
+		c->ClearUnorderedAccessViewUint(rear_.uav.Get(), hi);
+		run(c, splat_.Get(), { fc, fp, regional }, { &front_, &rear_ }, groups(l.gw), groups(l.gh), &l, 0);
+		run(c, interp_.Get(), { color_[p].srv.Get(), color_[cur_].srv.Get(), fc, fp, front_.srv.Get(), rear_.srv.Get(), cut_.srv.Get(), solid_.srv.Get() }, { &out_[k - 1] }, groups(w_), groups(h_), nullptr, 0);
+	}
+	phase_ = 0.5f;
+	return parts - 1;
 }

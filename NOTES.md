@@ -16,8 +16,15 @@ dgVoodoo 2.87.6 (official GitHub release, SHA-256 checked) is in `run/dgvoodoo`.
 - In `dgVoodoo.conf`: `PresentationModel = flip_discard`
 
 ## Settings: ReShade.ini, [DX9FG]
-`Enabled`, `Interpolate` (0 = only repeat frames), `BaseFps` (60; 0 = no cap), `Marker`, `Buffers` (3), `FrameLatency` (0 = leave), `AutoRecord` (tests)
-Keys: F7 save previous/generated/newest image, F9 on/off, F10 pacing marker (flashes), F11 record CSV
+`Enabled`, `Interpolate` (0 = only repeat frames), `BaseFps` (60; 0 = no cap), `Multiplier` (2, 3 or 4), `Marker`, `Buffers` (3), `FrameLatency` (0 = leave), `AutoRecord` (tests)
+Keys, as Windows virtual-key codes (decimal): `KeyToggle` (F9 = 120, on/off), `KeyMarker` (F10 = 121, pacing marker, flashes), `KeyWorker` (F8), `KeyRecord` (F11, record CSV), `KeyImages` (F7, save previous/generated/newest image). A test key equal to KeyToggle or KeyMarker is switched off. The launcher sets Multiplier, BaseFps, KeyToggle and KeyMarker.
+
+## 3x and 4x (2026-12-09)
+- The motion is found once per real frame; only SPLAT and INTERP run again for every in-between moment (`phase` in the constants). 2x gives the same picture as before, bit for bit in the quality test.
+- `FG_PARTS=3 build/Release/quality.exe`: every made frame against the truth at its own moment. Per frame about as good as 2x (slow pan 50.2 / 49.4 dB at 3x / 4x, very fast pan 31.2 / 31.4). GPU: +0.6 ms per extra frame on the RTX 5070 Ti at 1920x1200.
+- Job holds up to three images with their times; `next` says which is next, worker and game take them one by one.
+- If the game wants its back buffer early, waiting for every image would cut the base fps (4x at 40 fps with 20 ms of CPU work fell to 23 fps). The game side now learns how long the game still works after it gets the buffer back (`g_work`) and must be done by `first + 1/BaseFps - g_work`: later in-between frames are skipped and the real frame may come earlier. Same case now 36.6 fps (2x: 39.9, frame gen off: 39.2). Light loads: 3x and 4x hold the base fps exactly, real frame at (N-1)/N of the period.
+- Output above the screen refresh rate (165 Hz here) in a window makes Present wait: keep base x multiplier at or below it. The launcher warns.
 
 ## How the image is made (src/fg.hlsl)
 1. Pyramid of luma + (red - blue). Luma alone misses things as bright as their background.

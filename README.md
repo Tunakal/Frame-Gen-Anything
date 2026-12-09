@@ -27,9 +27,12 @@ After installing, turn off vsync and the frame limit in the game's options.
 | DirectX 10 / 12, Vulkan, OpenGL | not supported |
 
 **Do not use it in games with anti-cheat or in multiplayer: it loads DLLs into the game and can get you banned.**
-Interpolation also adds delay: about 10 ms at 60 fps, about 18 ms at 30 fps.
+Frame generation can be 2x, 3x or 4x (one, two or three made frames per real one); choose it in the launcher. Keep base frame rate x multiplier at or below your screen's refresh rate.
+Interpolation also adds delay: about 10 ms at 60 fps 2x, about 14 ms at 60 fps 4x, about 18 ms at 30 fps 2x.
 
 ## Keys
+F9 and F10 can be changed in the launcher (game page, "Keys in the game"); all of them in `ReShade.ini`, see NOTES.md.
+
 | Key | Does |
 |---|---|
 | F9 | frame generation on/off |
