@@ -10,7 +10,7 @@
     <Nullable>disable</Nullable>
     <RootNamespace>FrameGenAnything</RootNamespace>
     <AssemblyName>FrameGenAnything</AssemblyName>
-    <Version>0.2.0.2</Version>
+    <Version>0.2.0.3</Version>
     <Product>Frame Gen Anything</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>

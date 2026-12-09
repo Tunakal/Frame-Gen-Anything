@@ -87,7 +87,7 @@ namespace FrameGenAnything
             ["cancel"] = new[] { "Cancel", "Vazgeç" },
             ["scanning"] = new[] { "Scanning…", "Taranıyor…" },
             ["idle"] = new[] { "Ready", "Hazır" },
-            ["canInstall"] = new[] { "Can be installed", "Kurulabilir" },
+            ["canInstall"] = new[] { "Compatible", "Uyumlu" },
             ["blockedShort"] = new[] { "Ban risk", "Ban riski" },
             ["wasInstalled"] = new[] { "Installed", "Kuruldu" },
             ["wasRemoved"] = new[] { "Uninstalled", "Kaldırıldı" },
