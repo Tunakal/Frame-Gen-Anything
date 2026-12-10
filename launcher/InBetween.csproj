@@ -10,7 +10,7 @@
     <Nullable>disable</Nullable>
     <RootNamespace>InBetween</RootNamespace>
     <AssemblyName>InBetween</AssemblyName>
-    <Version>0.2.0.9</Version>
+    <Version>0.2.1.0</Version>
     <Product>InBetween</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>

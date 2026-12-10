@@ -94,7 +94,7 @@ namespace InBetween
             public override string ToString() => Value == "0" ? T.Get("nocap") : Value + " → " + Out.ToString(CultureInfo.InvariantCulture) + " fps";
         }
         class PartsItem { public int Value; public override string ToString() => Value + "x"; }
-        static readonly Dictionary<string, int> DefaultKeys = new Dictionary<string, int> { ["KeyToggle"] = 0x78, ["KeyMarker"] = 0x79 }; // F9, F10
+        static readonly Dictionary<string, int> DefaultKeys = new Dictionary<string, int> { ["KeyToggle"] = 0x78, ["KeyParts"] = 0x77, ["KeyMarker"] = 0x79 }; // F9, F8, F10
         Button picking; // the key cap waiting for a key
 
         public MainWindow()
@@ -719,7 +719,7 @@ namespace InBetween
 
         void ShowKeys(bool here)
         {
-            foreach (var b in new[] { KeyToggleButton, KeyMarkerButton })
+            foreach (var b in new[] { KeyToggleButton, KeyPartsButton, KeyMarkerButton })
             {
                 b.Content = here && Current != null ? KeyName(KeyOf((string)b.Tag)) : KeyName(DefaultKeys[(string)b.Tag]);
                 b.IsEnabled = here && !busy;
@@ -756,8 +756,7 @@ namespace InBetween
             if (key == Key.Escape) { StopPicking(); return; }
             var vk = KeyInterop.VirtualKeyFromKey(key);
             if (vk == 0) return;
-            var other = setting == "KeyToggle" ? "KeyMarker" : "KeyToggle";
-            string problem = key == Key.Home ? T.Get("keyReserved", KeyName(vk)) : KeyOf(other) == vk ? T.Get("keyTaken", KeyName(vk)) : null;
+            string problem = key == Key.Home ? T.Get("keyReserved", KeyName(vk)) : DefaultKeys.Keys.Any(k => k != setting && KeyOf(k) == vk) ? T.Get("keyTaken", KeyName(vk)) : null;
             StopPicking();
             if (problem != null) { Say(problem, "Warn"); return; }
             try { Installer.SetSetting(Current.Exe, setting, vk.ToString()); Say(T.Get("keySaved", KeyName(vk)), "Good"); }

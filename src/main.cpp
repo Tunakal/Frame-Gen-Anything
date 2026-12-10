@@ -11,6 +11,7 @@
 // Low latency (LowLatency=1): with a frame limit, the game would finish its frame early and then wait for its slot, so
 // what it shows is already old. Instead the wait happens after Present, before the game starts its next frame: it starts
 // as late as it can and still makes its slot (NVIDIA Reflex works on the same idea). How long a frame takes is learned.
+#include <imgui.h> // only the header: ReShade has ImGui inside and lends us its functions
 #include <reshade.hpp>
 #include <d3d11_4.h>
 #include <dxgi1_5.h>
@@ -31,9 +32,12 @@ using Microsoft::WRL::ComPtr;
 namespace rs = reshade::api;
 
 extern "C" __declspec(dllexport) const char *NAME = "InBetween";
-extern "C" __declspec(dllexport) const char *DESCRIPTION = "InBetween: frame generation for old games, 2x to 4x. Keys (changeable in ReShade.ini): F9 on/off, F10 pacing marker, F8 worker thread, F11 record CSV, F7 save images.";
+extern "C" __declspec(dllexport) const char *DESCRIPTION = "InBetween: frame generation for old games, 2x to 4x. Settings in the InBetween tab. Keys (changeable in the launcher): F9 on/off, F8 multiplier, F10 pacing marker.";
 
 namespace {
+
+// ---------------------------------------------------------------- settings written back (ReShade saves the file)
+template <class T> void save(const char *key, const T &value) { reshade::set_config_value(nullptr, "DX9FG", key, value); }
 
 // ---------------------------------------------------------------- time
 double now_ms()
@@ -80,10 +84,13 @@ uint32_t g_buffers = 3, g_latency = 0; // 0 = leave the game's value
 int g_auto_record = 0;    // 1 = record one CSV on its own, 300 frames after start (for tests)
 uint32_t g_parts = 2;     // Multiplier: frames on the screen per real frame, 2..4
 double g_label_base = 0; // last known base fps, for the label
+double g_age = 0;        // smoothed: game starts a frame -> its first image, for the menu
 bool g_low_latency = true;
 int g_overlay = 1;        // Overlay: the label in the game. 0 = never, 1 = for a few seconds at start and after the key, 2 = always
 // Keys, as Windows virtual-key codes: KeyToggle, KeyMarker, KeyWorker, KeyRecord, KeyImages
-uint32_t g_key_toggle = VK_F9, g_key_marker = VK_F10, g_key_worker = VK_F8, g_key_record = VK_F11, g_key_images = VK_F7;
+// KeyWorker is for tests and has no key unless one is set.
+uint32_t g_key_toggle = VK_F9, g_key_parts = VK_F8, g_key_marker = VK_F10, g_key_worker = 0, g_key_record = VK_F11, g_key_images = VK_F7;
+bool g_menu = false; // ReShade lent us its ImGui: the InBetween tab exists
 HMODULE g_module = nullptr;
 constexpr size_t kRecordFrames = 600;
 
@@ -630,6 +637,7 @@ void on_reshade_present(rs::effect_runtime *runtime)
 	if (pressed(g_key_toggle))
 	{
 		g_enabled = !g_enabled;
+		save("Enabled", g_enabled);
 		st.label_until = now_ms() + 3000;
 		st.label_made = 0;
 		st.window.clear();
@@ -642,6 +650,15 @@ void on_reshade_present(rs::effect_runtime *runtime)
 		st.window.clear();
 		g_counts = {};
 		INFO("worker thread %s", g_async ? "on" : "off");
+	}
+	if (pressed(g_key_parts))
+	{
+		g_parts = g_parts >= 4 ? 2 : g_parts + 1;
+		save("Multiplier", g_parts);
+		st.window.clear();
+		st.label_until = now_ms() + 3000;
+		st.label_made = 0;
+		INFO("%ux frame generation", g_parts);
 	}
 	if (pressed(g_key_marker))
 		g_marker = !g_marker;
@@ -697,7 +714,7 @@ void on_reshade_present(rs::effect_runtime *runtime)
 	}
 	if (st.resumed != 0)
 	{
-		const double busy = now_ms() - st.resumed - g_blocked.exchange(0);
+		const double busy = (std::max)(now_ms() - st.resumed - g_blocked.exchange(0), 0.0);
 		if (busy < 100.0) // not a loading hitch
 		{
 			st.busy_dev = st.busy == 0 ? busy * 0.25 : st.busy_dev * 0.9 + std::abs(busy - st.busy) * 0.1;
@@ -724,6 +741,8 @@ void after_present(State &st)
 	st.first = first;
 
 	st.sample = { st.gpu_wait, first, 0, 0, 0, st.resumed != 0 ? first - st.resumed : 0 };
+	if (st.sample.age > 0 && st.sample.age < 200)
+		g_age = g_age == 0 ? st.sample.age : g_age * 0.95 + st.sample.age * 0.05;
 	st.has_sample = true;
 	if (!st.pending)
 		return;
@@ -783,13 +802,133 @@ void on_finish_present(rs::command_queue *, rs::swapchain *swapchain)
 	st.resumed = now_ms();
 }
 
+// ---------------------------------------------------------------- the InBetween tab in ReShade's menu
+int refresh_rate(HWND window)
+{
+	MONITORINFOEXW mi = {};
+	mi.cbSize = sizeof(mi);
+	DEVMODEW dm = {};
+	dm.dmSize = sizeof(dm);
+	if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm))
+		return dm.dmDisplayFrequency > 1 ? int(dm.dmDisplayFrequency) : 0;
+	return 0;
+}
+
+std::string key_name(uint32_t vk)
+{
+	if (vk == 0) return "-";
+	if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
+	char name[64] = {};
+	const LONG scan = LONG(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)) << 16;
+	return GetKeyNameTextA(scan, name, sizeof(name)) > 0 ? name : "0x" + std::to_string(vk);
+}
+
+void restart_all()
+{
+	for (auto &s : g_states)
+		s.second.fg.reset(), s.second.window.clear(), s.second.label_until = now_ms() + 3000, s.second.label_made = 0;
+}
+
+void draw_menu(rs::effect_runtime *runtime)
+{
+	static const bool tr = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_TURKISH;
+	const auto L = [](const char *en, const char *turkish) { return tr ? turkish : en; };
+	const ImVec4 muted(0.62f, 0.67f, 0.74f, 1), warn(0.95f, 0.76f, 0.31f, 1), good(0.30f, 0.85f, 0.54f, 1);
+
+	bool on = g_enabled;
+	if (ImGui::Checkbox(L("Frame generation", "Kare üretimi"), &on))
+		g_enabled = on, save("Enabled", on), restart_all();
+	ImGui::SameLine();
+	ImGui::TextColored(muted, L("(key %s)", "(tuş %s)"), key_name(g_key_toggle).c_str());
+
+	ImGui::Text(L("Multiplier", "Çarpan"));
+	for (int n = 2; n <= 4; ++n)
+	{
+		ImGui::SameLine();
+		char label[8];
+		snprintf(label, sizeof(label), "%dx", n);
+		if (ImGui::RadioButton(label, int(g_parts) == n) && int(g_parts) != n)
+			g_parts = uint32_t(n), save("Multiplier", g_parts), restart_all();
+	}
+	ImGui::SameLine();
+	ImGui::TextColored(muted, L("(key %s)", "(tuş %s)"), key_name(g_key_parts).c_str());
+
+	int fps = int(g_base_fps + 0.5f);
+	if (ImGui::SliderInt(L("Base frame rate", "Taban kare hızı"), &fps, 0, 240, fps == 0 ? L("no limit", "sınırsız") : "%d fps", 0))
+		g_base_fps = float(fps);
+	if (ImGui::IsItemDeactivatedAfterEdit())
+		save("BaseFps", fps);
+
+	const int hz = refresh_rate(static_cast<HWND>(runtime->get_hwnd()));
+	const UINT parts = g_interpolate ? g_parts : 2;
+	if (fps > 0)
+	{
+		const bool over = hz > 0 && fps * int(parts) > hz + 1;
+		ImGui::TextColored(over ? warn : muted, over ? L("%d fps on the screen: more than it shows (%d Hz)", "Ekrana %d fps: gösterebileceğinden fazla (%d Hz)")
+			: L("%d fps on the screen (%d Hz)", "Ekrana %d fps (%d Hz)"), fps * int(parts), hz);
+	}
+	if (hz >= 50)
+	{
+		const int best = (std::max)(2, (std::min)(4, hz / 55)), rate = hz / best;
+		if (best != int(g_parts) || rate != fps)
+		{
+			char label[96];
+			snprintf(label, sizeof(label), L("Set for my screen (%dx, %d fps)", "Ekranıma göre ayarla (%dx, %d fps)"), best, rate);
+			if (ImGui::Button(label, ImVec2(0, 0)))
+				g_parts = uint32_t(best), g_base_fps = float(rate), save("Multiplier", g_parts), save("BaseFps", rate), restart_all();
+		}
+	}
+
+	bool low = g_low_latency;
+	if (ImGui::Checkbox(L("Low latency", "Düşük gecikme"), &low))
+	{
+		g_low_latency = low, save("LowLatency", low);
+		for (auto &s : g_states) s.second.back_off = 0;
+	}
+
+	ImGui::Text(L("Label in the game", "Oyundaki gösterge"));
+	const char *modes[3] = { L("never", "hiç"), L("a few seconds", "birkaç saniye"), L("always", "hep") };
+	for (int m = 0; m < 3; ++m)
+	{
+		ImGui::SameLine();
+		if (ImGui::RadioButton(modes[m], g_overlay == m) && g_overlay != m)
+			g_overlay = m, save("Overlay", m), restart_all();
+	}
+
+	ImGui::SeparatorText(L("Now", "Şu an"));
+	if (!g_enabled)
+		ImGui::TextColored(muted, L("Off. %.0f fps.", "Kapalı. %.0f fps."), g_label_base);
+	else if (g_label_base > 0)
+	{
+		ImGui::TextColored(good, L("%.0f fps -> %.0f fps on the screen", "%.0f fps -> ekrana %.0f fps"), g_label_base, g_label_base * parts);
+		if (g_age > 0)
+			ImGui::TextColored(muted, L("From the start of a frame to the screen: %.1f ms", "Karenin başından ekrana: %.1f ms"), g_age);
+	}
+	ImGui::TextColored(muted, L("Saved at once. Keys can be changed in the launcher.", "Hemen kaydedilir. Tuşlar launcher'dan değiştirilebilir."));
+}
+
+// Like reshade::register_addon, but the add-on also works if ReShade's ImGui does not match: then without the tab.
+bool register_addon(HMODULE module)
+{
+	module = reshade::internal::get_current_module_handle(module); // the other ReShade calls find us by this handle
+	const HMODULE reshade_module = reshade::internal::get_reshade_module_handle();
+	if (reshade_module == nullptr)
+		return false;
+	const auto add = reinterpret_cast<bool (*)(void *, uint32_t)>(GetProcAddress(reshade_module, "ReShadeRegisterAddon"));
+	if (add == nullptr || !add(module, RESHADE_API_VERSION))
+		return false;
+	const auto table = reinterpret_cast<const imgui_function_table *(*)(uint32_t)>(GetProcAddress(reshade_module, "ReShadeGetImGuiFunctionTable"));
+	g_menu = table != nullptr && (imgui_function_table_instance() = table(IMGUI_VERSION_NUM)) != nullptr;
+	return true;
+}
+
 } // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 {
 	if (reason == DLL_PROCESS_ATTACH)
 	{
-		if (!reshade::register_addon(module))
+		if (!register_addon(module))
 			return FALSE;
 		g_module = module;
 		reshade::get_config_value(nullptr, "DX9FG", "Enabled", g_enabled);
@@ -806,14 +945,17 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 		g_parts = (std::min)((std::max)(g_parts, 2u), 4u);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyToggle", g_key_toggle);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyMarker", g_key_marker);
+		reshade::get_config_value(nullptr, "DX9FG", "KeyParts", g_key_parts);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyWorker", g_key_worker);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyRecord", g_key_record);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyImages", g_key_images);
 		// A test key must not do something else as well: the player's keys win.
 		for (uint32_t *k : { &g_key_worker, &g_key_record, &g_key_images })
-			if (*k == g_key_toggle || *k == g_key_marker)
+			if (*k == g_key_toggle || *k == g_key_marker || *k == g_key_parts)
 				*k = 0;
-		INFO("%ux frame generation, keys: on/off %u, marker %u", g_parts, g_key_toggle, g_key_marker);
+		INFO("%ux frame generation, keys: on/off %u, multiplier %u, marker %u%s", g_parts, g_key_toggle, g_key_parts, g_key_marker, g_menu ? "" : "; no menu tab (ReShade's ImGui differs)");
+		if (g_menu)
+			reshade::register_overlay("InBetween", draw_menu);
 		reshade::register_event<reshade::addon_event::create_swapchain>(on_create_swapchain);
 		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(on_bind_targets);
 		reshade::register_event<reshade::addon_event::clear_render_target_view>(on_clear);

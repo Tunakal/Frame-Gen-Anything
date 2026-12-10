@@ -256,6 +256,7 @@
                       <StackPanel>
                         <TextBlock Text="{DynamicResource t.keysTitle}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,14"/>
                         <DockPanel Margin="0,0,0,10"><Button x:Name="KeyToggleButton" Style="{StaticResource KeyButton}" Tag="KeyToggle" Click="OnKeyPick" AutomationProperties.Name="{DynamicResource t.keyF9}"/><TextBlock Text="{DynamicResource t.keyF9}" VerticalAlignment="Center"/></DockPanel>
+                        <DockPanel Margin="0,0,0,10"><Button x:Name="KeyPartsButton" Style="{StaticResource KeyButton}" Tag="KeyParts" Click="OnKeyPick" AutomationProperties.Name="{DynamicResource t.keyF8}"/><TextBlock Text="{DynamicResource t.keyF8}" VerticalAlignment="Center"/></DockPanel>
                         <DockPanel Margin="0,0,0,12"><Button x:Name="KeyMarkerButton" Style="{StaticResource KeyButton}" Tag="KeyMarker" Click="OnKeyPick" AutomationProperties.Name="{DynamicResource t.keyF10}"/><TextBlock Text="{DynamicResource t.keyF10}" VerticalAlignment="Center"/></DockPanel>
                         <DockPanel Margin="0,0,0,12">
                           <Button DockPanel.Dock="Right" x:Name="KeyReset" Style="{StaticResource Flat}" Content="{DynamicResource t.keysReset}" Click="OnKeyReset" Padding="10,4" VerticalAlignment="Center"/>

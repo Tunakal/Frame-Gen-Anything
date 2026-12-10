@@ -42,7 +42,8 @@ F9 and F10 can be changed in the launcher (game page, "Keys in the game"); all o
 | Key | Does |
 |---|---|
 | F9 | frame generation on/off |
-| F8 | second image from a worker thread on/off |
+| F8 | multiplier: 2x, 3x, 4x |
+| Home | ReShade's menu; the InBetween tab changes the settings while you play |
 | F10 | pacing marker. **Warning: flashes quickly** |
 | F7 | save the previous, generated and newest image |
 | F11 | record the timing of 600 frames |
