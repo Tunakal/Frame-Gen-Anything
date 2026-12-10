@@ -16,7 +16,7 @@ dgVoodoo 2.87.6 (official GitHub release, SHA-256 checked) is in `run/dgvoodoo`.
 - In `dgVoodoo.conf`: `PresentationModel = flip_discard`
 
 ## Settings: ReShade.ini, [DX9FG]
-`Enabled`, `Interpolate` (0 = only repeat frames), `BaseFps` (60; 0 = no cap), `Multiplier` (2, 3 or 4), `Marker`, `Buffers` (3), `FrameLatency` (0 = leave), `AutoRecord` (tests)
+`Enabled`, `Interpolate` (0 = only repeat frames), `BaseFps` (60; 0 = no cap), `Multiplier` (2, 3 or 4), `Overlay` (label in the game: 0 never, 1 a few seconds at start and after the on/off key, 2 always), `Marker`, `Buffers` (3), `FrameLatency` (0 = leave), `AutoRecord` (tests)
 Keys, as Windows virtual-key codes (decimal): `KeyToggle` (F9 = 120, on/off), `KeyMarker` (F10 = 121, pacing marker, flashes), `KeyWorker` (F8), `KeyRecord` (F11, record CSV), `KeyImages` (F7, save previous/generated/newest image). A test key equal to KeyToggle or KeyMarker is switched off. The launcher sets Multiplier, BaseFps, KeyToggle and KeyMarker.
 
 ## 3x and 4x (2026-12-09)
@@ -112,3 +112,8 @@ Guessing the API: imports of the program, else of DLLs beside it, else names in 
 - Style.xaml = look of the controls; Look.cs = colours, launcher settings, history, covers; texts reach the XAML as `{DynamicResource t.key}`, colours by name, so theme and language change live. A style and a colour must not share a key: the window then crashes at start.
 - Covers: Steam's are on the disk (appcache/librarycache, two layouts); Epic's addresses are in catcache.bin (base64 JSON), downloaded once to %LOCALAPPDATA%\InBetween\covers.
 - A 64-bit program that imports only d3d9 but mentions d3d12 or vulkan-1 is not DirectX 9 (RDR2).
+
+## Label, suggestion, updates (2026-12-10)
+- src/label.h: a 5x7 pixel font drawn on the CPU into a small texture in the back buffer's format, copied into every image after it was made (top right), so it never enters the interpolation. New texture only when the text changes, at most twice a second.
+- The launcher suggests multiplier and base fps from the main screen's refresh rate: parts = clamp(Hz / 55, 2, 4), base = floor(Hz / parts). A first install gets it on its own.
+- Updates: GitHub API releases/latest; the .exe asset is checked against the release's sha256 digest, then the running exe is renamed to .old, the new one copied in and started. The .old goes at the next start (retried for 10 s while the old one closes).

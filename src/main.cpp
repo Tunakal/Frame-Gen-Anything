@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include "fg.h"
+#include "label.h"
 #include <cstdio>
 #include <string>
 #include <unordered_map>
@@ -73,6 +74,8 @@ float g_base_fps = 60.0f; // 0 = do not cap
 uint32_t g_buffers = 3, g_latency = 0; // 0 = leave the game's value
 int g_auto_record = 0;    // 1 = record one CSV on its own, 300 frames after start (for tests)
 uint32_t g_parts = 2;     // Multiplier: frames on the screen per real frame, 2..4
+double g_label_base = 0; // last known base fps, for the label
+int g_overlay = 1;        // Overlay: the label in the game. 0 = never, 1 = for a few seconds at start and after the key, 2 = always
 // Keys, as Windows virtual-key codes: KeyToggle, KeyMarker, KeyWorker, KeyRecord, KeyImages
 uint32_t g_key_toggle = VK_F9, g_key_marker = VK_F10, g_key_worker = VK_F8, g_key_record = VK_F11, g_key_images = VK_F7;
 HMODULE g_module = nullptr;
@@ -95,7 +98,7 @@ struct Job
 	IDXGISwapChain *swapchain = nullptr;
 	ComPtr<ID3D11DeviceContext> context;
 	ComPtr<ID3D11Multithread> lock;
-	ComPtr<ID3D11Texture2D> image[kMax], white, black;
+	ComPtr<ID3D11Texture2D> image[kMax], white, black, label;
 	double due[kMax] = {};
 	UINT flags = 0;
 	double first = 0, start = 0, second = 0; // of the real frame, the last image; second = 0: not shown
@@ -131,6 +134,9 @@ struct State
 	uint64_t frames = 0;
 	bool recording = false;
 	std::vector<Sample> window, record;
+	ComPtr<ID3D11Texture2D> label; // null while hidden
+	std::string label_text;
+	double label_until = 0, label_made = 0;
 };
 std::unordered_map<rs::swapchain *, State> g_states;
 thread_local rs::swapchain *t_current = nullptr;
@@ -294,6 +300,53 @@ void draw_marker(ID3D11DeviceContext *context, ID3D11Texture2D *back, ID3D11Text
 	context->CopySubresourceRegion(back, 0, 80, 16, 0, right, 0, nullptr);
 }
 
+// ---------------------------------------------------------------- the label
+// Top right: top left is where ReShade says hello at start, and where the marker squares are.
+void draw_label(ID3D11DeviceContext *context, ID3D11Texture2D *back, ID3D11Texture2D *box)
+{
+	if (box == nullptr)
+		return;
+	D3D11_TEXTURE2D_DESC b, l;
+	back->GetDesc(&b), box->GetDesc(&l);
+	if (l.Width + 32 <= b.Width)
+		context->CopySubresourceRegion(back, 0, b.Width - l.Width - 16, 16, 0, box, 0, nullptr);
+}
+
+// Decides whether the label shows and what it says; makes a new texture when the text changes (at most twice a second).
+void update_label(State &st, ID3D11Device *device, ID3D11Texture2D *back)
+{
+	const double now = now_ms();
+	if (g_overlay == 0 || (g_overlay == 1 && now > st.label_until))
+	{
+		st.label.Reset(), st.label_text.clear();
+		return;
+	}
+	if (st.label && now - st.label_made < 500)
+		return;
+	// A game may have more than one swap chain; the frame rate is the same for all of them.
+	if (st.interval > 0)
+		g_label_base = 1000.0 / st.interval;
+	const double base = g_label_base;
+	const bool on = g_enabled && !st.failed;
+	const UINT parts = on ? (g_interpolate ? g_parts : 2) : 1;
+	char numbers[64];
+	if (base <= 0)
+		numbers[0] = 0;
+	else if (on)
+		snprintf(numbers, sizeof(numbers), "  %ux  %.0f > %.0f FPS", parts, base, base * parts);
+	else
+		snprintf(numbers, sizeof(numbers), "  %.0f FPS", base);
+	const std::string text = std::string(on ? "ON" : "OFF") + numbers;
+	st.label_made = now;
+	if (text == st.label_text && st.label)
+		return;
+	D3D11_TEXTURE2D_DESC d;
+	back->GetDesc(&d);
+	const UINT scale = (std::max)(2u, (d.Height + 239) / 360); // 1080p: 3, 720p: 2
+	st.label = label::make(device, back, { { "INBETWEEN  ", 0xFFFFFF }, { on ? "ON" : "OFF", on ? 0x4CD98Au : 0xFF8A80u }, { numbers, 0xC9D2DE } }, scale);
+	st.label_text = text;
+}
+
 bool get_back(State &st, ComPtr<ID3D11Texture2D> &back, ComPtr<ID3D11Device> &device, ComPtr<ID3D11DeviceContext> &context)
 {
 	if (FAILED(st.swapchain->GetBuffer(0, IID_PPV_ARGS(&back))))
@@ -315,6 +368,7 @@ void show(Job &job, int k)
 			return;
 		job.context->CopyResource(back.Get(), job.image[k].Get());
 		draw_marker(job.context.Get(), back.Get(), job.black.Get(), real ? job.white.Get() : job.black.Get());
+		draw_label(job.context.Get(), back.Get(), job.label.Get());
 	}
 	// This is the original swap chain, so the call does not come back to ReShade or to us.
 	job.hr = job.swapchain->Present(0, job.flags);
@@ -552,9 +606,13 @@ void on_reshade_present(rs::effect_runtime *runtime)
 	}
 
 	const auto pressed = [&](uint32_t key) { return key != 0 && runtime->is_key_pressed(int(key)); };
+	if (st.frames == 0)
+		st.label_until = now_ms() + 6000; // say hello: the player sees that it is there
 	if (pressed(g_key_toggle))
 	{
 		g_enabled = !g_enabled;
+		st.label_until = now_ms() + 3000;
+		st.label_made = 0;
 		st.window.clear();
 		st.fg.reset();
 		INFO("frame gen %s", g_enabled ? "on" : "off");
@@ -603,6 +661,8 @@ void on_reshade_present(rs::effect_runtime *runtime)
 					context->CopyResource(back.Get(), image);
 				}
 			draw_marker(context.Get(), back.Get(), st.white.Get(), st.black.Get());
+			update_label(st, device.Get(), back.Get());
+			draw_label(context.Get(), back.Get(), st.label.Get());
 			context->End(st.query.Get());
 			const double start = now_ms();
 			while (context->GetData(st.query.Get(), nullptr, 0, 0) == S_FALSE && now_ms() - start < 100.0)
@@ -610,6 +670,11 @@ void on_reshade_present(rs::effect_runtime *runtime)
 			st.gpu_wait = now_ms() - start;
 			st.pending = true;
 		}
+	}
+	else if (!IsIconic(window) && get_back(st, back, device, context)) // frame gen off: the label still tells so
+	{
+		update_label(st, device.Get(), back.Get());
+		draw_label(context.Get(), back.Get(), st.label.Get());
 	}
 	if (st.first != 0)
 		wait_until((std::min)(st.first + target, now_ms() + 50.0));
@@ -652,7 +717,7 @@ void on_finish_present(rs::command_queue *, rs::swapchain *swapchain)
 	for (int k = 1; k < parts; ++k)
 		job->image[k - 1] = k + 1 < parts ? st.fg.output(UINT(k)) : st.fg.newest(), job->due[k - 1] = first + period * k / parts;
 	job->count = parts - 1;
-	job->white = st.white, job->black = st.black;
+	job->white = st.white, job->black = st.black, job->label = st.label;
 	job->flags = fullscreen ? 0 : st.present_flags;
 	job->first = first;
 	job->period = target > 0 ? target : period; // the next real frame is due at the base fps, not later
@@ -693,6 +758,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 		reshade::get_config_value(nullptr, "DX9FG", "FrameLatency", g_latency);
 		reshade::get_config_value(nullptr, "DX9FG", "AutoRecord", g_auto_record);
 		reshade::get_config_value(nullptr, "DX9FG", "Multiplier", g_parts);
+		reshade::get_config_value(nullptr, "DX9FG", "Overlay", g_overlay);
 		g_parts = (std::min)((std::max)(g_parts, 2u), 4u);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyToggle", g_key_toggle);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyMarker", g_key_marker);

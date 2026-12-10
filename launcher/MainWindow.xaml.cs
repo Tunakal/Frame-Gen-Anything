@@ -109,6 +109,7 @@ namespace InBetween
             GroupSwitch.IsChecked = Settings.On("Group", true);
             HideSwitch.IsChecked = Settings.On("Hide", false);
             CoverSwitch.IsChecked = Settings.On("Covers", true);
+            UpdateSwitch.IsChecked = Settings.On("Updates", true);
             SideVersion.Text = "InBetween\nv" + Version;
             AboutName.Text = "InBetween " + Version;
             DataPath.Text = Games.DataDir;
@@ -123,7 +124,7 @@ namespace InBetween
                 Root.Margin = new Thickness(WindowState == WindowState.Maximized ? 7 : 0); // Windows lets a maximized window stick out
                 MaxButton.Content = WindowState == WindowState.Maximized ? "" : "";
             };
-            Loaded += async (s, e) => await LoadGames();
+            Loaded += async (s, e) => { Updater.CleanUp(); CheckUpdate(); await LoadGames(); };
         }
 
         // ---------------------------------------------------------------- window
@@ -496,9 +497,10 @@ namespace InBetween
             return ok;
         }
 
-        Task<bool> Ask(string title, string text)
+        Task<bool> Ask(string title, string text, string ok = "t.install")
         {
             ModalTitle.Text = title; ModalText.Text = text;
+            ModalOk.SetResourceReference(ContentControl.ContentProperty, ok);
             Modal.Visibility = Visibility.Visible;
             answer = new TaskCompletionSource<bool>();
             Shell.IsEnabled = false; // nothing behind the question can be reached, by keyboard either
@@ -526,7 +528,18 @@ namespace InBetween
             var list = missing.Count == 0 ? "" : T.Get("willDownload", string.Join(", ", missing.Select(c => c.Name + " (" + new Uri(c.Url).Host + ", " + c.MB + " MB)")));
             var dir = Path.GetDirectoryName(t.Exe);
             if (!await Ask(T.Get("confirmTitle", card.Name), T.Get("confirm", dir, list))) return;
-            if (await Work(() => { Installer.Install(t, api.Api); return T.Get("done"); }))
+            var fresh = !Installer.IsInstalled(t.Exe) && Installer.GetSetting(t.Exe, "Multiplier") == null;
+            var (parts, rate) = Suggestion();
+            if (await Work(() =>
+            {
+                Installer.Install(t, api.Api);
+                if (fresh && parts > 0) // a first install starts with what suits the screen
+                {
+                    Installer.SetSetting(t.Exe, "Multiplier", parts.ToString());
+                    Installer.SetSetting(t.Exe, "BaseFps", rate.ToString(CultureInfo.InvariantCulture));
+                }
+                return T.Get("done");
+            }))
                 HistoryItem.Add("install", card.Name, dir, Path.GetFileName(t.Exe) + " · " + Target.ApiName(api.Api));
         }
 
@@ -554,7 +567,88 @@ namespace InBetween
             var over = f.Value != "0" && hz > 0 && f.Out > hz + 1;
             FpsNote.Text = over ? T.Get("fpsOver", hz) : T.Get("fpsNote", p.Value, f.Value == "0" ? T.Get("nocap") : f.Out.ToString(CultureInfo.InvariantCulture) + " fps", hz > 0 ? hz.ToString() : "?");
             FpsNote.SetResourceReference(TextBlock.ForegroundProperty, over ? "Warn" : "Muted");
+            ShowSuggestion();
+            var was = filling;
+            filling = true; // we set it, not the player
+            OverlaySwitch.IsChecked = Current != null && Installer.GetSetting(Current.Exe, "Overlay") == "2";
+            filling = was;
         }
+
+        // What suits the screen: as many made frames as fit, with a base of at least about 55 fps (less delay, fewer
+        // errors). 165 Hz: 3x 55, 144 Hz: 2x 72, 240 Hz: 4x 60, 120 Hz: 2x 60, 60 Hz: 2x 30. (0, 0) if the rate is unknown.
+        static (int parts, double rate) Suggestion()
+        {
+            var hz = Display.RefreshRate();
+            if (hz < 50) return (0, 0);
+            var parts = Math.Max(2, Math.Min(4, hz / 55));
+            return (parts, Math.Floor(hz / (double)parts));
+        }
+
+        void ShowSuggestion()
+        {
+            var (parts, rate) = Suggestion();
+            var now = Fps.SelectedItem is FpsItem f && Parts.SelectedItem is PartsItem p && p.Value == parts && f.Value == rate.ToString(CultureInfo.InvariantCulture);
+            SuggestButton.Visibility = parts == 0 || now ? Visibility.Collapsed : Visibility.Visible;
+            SuggestButton.Content = T.Get("suggest", parts, rate);
+        }
+
+        void OnSuggest(object sender, RoutedEventArgs e)
+        {
+            var (parts, rate) = Suggestion();
+            if (parts == 0 || Current == null) return;
+            try
+            {
+                Installer.SetSetting(Current.Exe, "Multiplier", parts.ToString());
+                Installer.SetSetting(Current.Exe, "BaseFps", rate.ToString(CultureInfo.InvariantCulture));
+                FillKeepApi();
+                Say(T.Get("suggested", parts, rate, parts * rate), "Good");
+            }
+            catch (UserException x) { Say(x.Message, "Bad"); }
+        }
+
+        void OnOverlay(object sender, RoutedEventArgs e)
+        {
+            if (filling || Current == null) return;
+            try { Installer.SetSetting(Current.Exe, "Overlay", OverlaySwitch.IsChecked == true ? "2" : "1"); Say(T.Get("saved"), "Good"); }
+            catch (UserException x) { Say(x.Message, "Bad"); OverlaySwitch.IsChecked = !OverlaySwitch.IsChecked; }
+        }
+
+        // ---------------------------------------------------------------- updates
+        Updater.Release update;
+
+        async void CheckUpdate()
+        {
+            if (!Settings.On("Updates", true)) return;
+            var r = await Task.Run(() => Updater.Check());
+            if (r == null) return;
+            update = r;
+            UpdateButton.Content = T.Get("updateButton", r.Tag);
+            UpdateButton.Visibility = Visibility.Visible;
+            Note(T.Get("updateFound", r.Tag));
+        }
+
+        async void OnUpdate(object sender, RoutedEventArgs e)
+        {
+            var r = update;
+            if (r == null || busy) return;
+            if (!await Ask(T.Get("updateTitle", r.Tag), T.Get("updateText", r.MB), "t.updateNow")) return;
+            busy = true; SideState(); Shell.IsEnabled = false;
+            try
+            {
+                var exe = await Task.Run(() => Updater.Install(r));
+                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+                Close();
+                return;
+            }
+            catch (UserException x)
+            {
+                Note(x.Message);
+                if (r.Page != null) Start(r.Page);
+            }
+            busy = false; SideState(); Shell.IsEnabled = true;
+        }
+
+        void OnUpdateSwitch(object sender, RoutedEventArgs e) => Settings.Set("Updates", UpdateSwitch.IsChecked == true);
 
         void OnParts(object sender, SelectionChangedEventArgs e)
         {

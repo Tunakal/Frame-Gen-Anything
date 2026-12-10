@@ -117,6 +117,18 @@ namespace InBetween
             ["keyF9"] = new[] { "Frame generation on/off", "Frame gen aç/kapat" },
             ["keyF10"] = new[] { "Test marker (flashes!)", "Test işareti (yanıp söner!)" },
             ["keysNote"] = new[] { "Turn off vsync and the frame limit in the game's options. Use it in single player only.", "Oyun ayarlarından vsync'i ve FPS sınırını kapat. Yalnızca tek oyunculu oyunlarda kullan." },
+            ["suggest"] = new[] { "Set for my screen ({0}x, {1} fps)", "Ekranıma göre ayarla ({0}x, {1} fps)" },
+            ["suggested"] = new[] { "Set for your screen: {0}x, {1} fps base, {2} fps on the screen.", "Ekranına göre ayarlandı: {0}x, {1} fps taban, ekrana {2} fps." },
+            ["overlay"] = new[] { "Always show the label in the game", "Oyunda göstergeyi hep göster" },
+            ["overlayNote"] = new[] { "Top right: on or off, multiplier and frame rate. Otherwise it shows for a few seconds at start and when you press the on/off key.", "Sağ üstte: açık/kapalı, çarpan ve kare hızı. Kapalıyken yalnızca açılışta ve aç/kapat tuşuna basınca birkaç saniye görünür." },
+            ["checkUpdates"] = new[] { "Check for updates", "Güncellemeleri denetle" },
+            ["checkUpdatesNote"] = new[] { "At start, asks GitHub for the newest version. Nothing else is sent.", "Açılışta GitHub'a en yeni sürümü sorar. Başka bir şey gönderilmez." },
+            ["updateButton"] = new[] { "Update to {0}", "{0} sürümüne güncelle" },
+            ["updateTitle"] = new[] { "Update InBetween to {0}?", "InBetween {0} sürümüne güncellensin mi?" },
+            ["updateText"] = new[] { "It is downloaded from GitHub ({0} MB), checked, and started in place of this one. Games you set up stay as they are; reinstall them later to get the new add-on.", "GitHub'dan indirilir ({0} MB), doğrulanır ve bunun yerine açılır. Kurduğun oyunlar olduğu gibi kalır; yeni eklenti için sonra oyunun sayfasında Yeniden kur'a bas." },
+            ["updateNow"] = new[] { "Update", "Güncelle" },
+            ["updateManual"] = new[] { "This copy cannot replace itself here. The download page opens instead.", "Bu kopya kendini burada değiştiremiyor. Bunun yerine indirme sayfası açılıyor." },
+            ["updateFound"] = new[] { "A new version is out: {0}", "Yeni sürüm çıktı: {0}" },
             ["error"] = new[] { "Something went wrong: {0}", "Bir sorun oluştu: {0}" },
         };
 
