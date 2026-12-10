@@ -202,6 +202,10 @@
                         <TextBlock x:Name="FpsNote" Style="{StaticResource MutedText}" FontSize="12.5" Margin="2,7,0,0"/>
                         <Button x:Name="SuggestButton" Style="{StaticResource Soft}" Click="OnSuggest" HorizontalAlignment="Left" Padding="14,7" Margin="0,10,0,0"/>
                         <DockPanel Margin="0,16,0,0">
+                          <CheckBox DockPanel.Dock="Right" x:Name="LatencySwitch" Style="{StaticResource Switch}" Checked="OnLatency" Unchecked="OnLatency" AutomationProperties.Name="{DynamicResource t.latency}"/>
+                          <StackPanel><TextBlock Text="{DynamicResource t.latency}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource t.latencyNote}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,3,12,0"/></StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,16,0,0">
                           <CheckBox DockPanel.Dock="Right" x:Name="OverlaySwitch" Style="{StaticResource Switch}" Checked="OnOverlay" Unchecked="OnOverlay" AutomationProperties.Name="{DynamicResource t.overlay}"/>
                           <StackPanel><TextBlock Text="{DynamicResource t.overlay}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource t.overlayNote}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,3,12,0"/></StackPanel>
                         </DockPanel>

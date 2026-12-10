@@ -7,12 +7,17 @@
 //   finish_present   (after it): hand the rest to a worker thread, which shows them 1/N, 2/N ... of a period later,
 //                    the real frame last. The game meanwhile works on its next frame. See Job for the rules.
 // Waiting for the GPU first matters: otherwise the first image reaches the screen late and the second on time.
+//
+// Low latency (LowLatency=1): with a frame limit, the game would finish its frame early and then wait for its slot, so
+// what it shows is already old. Instead the wait happens after Present, before the game starts its next frame: it starts
+// as late as it can and still makes its slot (NVIDIA Reflex works on the same idea). How long a frame takes is learned.
 #include <reshade.hpp>
 #include <d3d11_4.h>
 #include <dxgi1_5.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include "fg.h"
@@ -75,13 +80,14 @@ uint32_t g_buffers = 3, g_latency = 0; // 0 = leave the game's value
 int g_auto_record = 0;    // 1 = record one CSV on its own, 300 frames after start (for tests)
 uint32_t g_parts = 2;     // Multiplier: frames on the screen per real frame, 2..4
 double g_label_base = 0; // last known base fps, for the label
+bool g_low_latency = true;
 int g_overlay = 1;        // Overlay: the label in the game. 0 = never, 1 = for a few seconds at start and after the key, 2 = always
 // Keys, as Windows virtual-key codes: KeyToggle, KeyMarker, KeyWorker, KeyRecord, KeyImages
 uint32_t g_key_toggle = VK_F9, g_key_marker = VK_F10, g_key_worker = VK_F8, g_key_record = VK_F11, g_key_images = VK_F7;
 HMODULE g_module = nullptr;
 constexpr size_t kRecordFrames = 600;
 
-struct Sample { double gpu_wait, first, second, due, start; }; // second: when the real frame was shown (0 = not); due: when it should have been, start: when its wait ended
+struct Sample { double gpu_wait, first, second, due, start, age; }; // second: when the real frame was shown (0 = not); due: when it should have been, start: when its wait ended; age: from the game starting the frame to its first image
 
 // The images still to show after the game's Present, each waiting for its time: the other in-between frames, then the
 // real one. Exactly one side takes each, by moving next from k to k+1:
@@ -115,6 +121,7 @@ std::atomic<ID3D11Resource *> g_back = nullptr; // the back buffer, only for com
 std::atomic<double> g_touch = 0; // when the game first touched it this frame
 // How long the game works on after it got its back buffer back, until its next Present (smoothed).
 std::atomic<double> g_settled = 0, g_work = 0;
+std::atomic<double> g_blocked = 0; // time the game spent waiting for our images this frame: not its own work
 HANDLE g_wake = nullptr, g_thread = nullptr;
 std::atomic<bool> g_stop = false;
 struct Counts { int worker, game, dropped; double touch, frames; } g_counts = {};
@@ -130,6 +137,7 @@ struct State
 	Sample sample = {};
 	std::shared_ptr<Job> job;
 	double gpu_wait = 0, first = 0, interval = 0;
+	double resumed = 0, busy = 0, busy_dev = 0, back_off = 0; // when the game went on after Present; how long a frame takes it until its Present, and how much that varies
 	UINT made = 0; // in-between frames made for this real one
 	uint64_t frames = 0;
 	bool recording = false;
@@ -151,13 +159,20 @@ void print_stats(std::vector<Sample> &s)
 	const double span = s.back().first - s.front().first;
 	const double fps = span > 0 ? 1000.0 * double(s.size() - 1) / span : 0;
 	double gpu = 0;
-	for (const Sample &x : s) gpu += x.gpu_wait;
+	std::vector<double> age;
+	for (const Sample &x : s)
+	{
+		gpu += x.gpu_wait;
+		if (x.age > 0) age.push_back(x.age);
+	}
 	gpu /= double(s.size());
+	const auto pct = [](std::vector<double> &v, double p) { std::sort(v.begin(), v.end()); return v.empty() ? 0.0 : v[size_t(p * double(v.size() - 1))]; };
+	INFO("frame age (game starts the frame -> its first image) median %.2f p99 %.2f ms, low latency %s", pct(age, .5), pct(age, .99), g_low_latency ? "on" : "off");
+	for (auto &x : g_states) if (g_low_latency) INFO("  low latency: frame takes %.2f +- %.2f ms, starts %.2f ms earlier after misses", x.second.busy, x.second.busy_dev, x.second.back_off);
 	if (a.empty())
 		INFO("base %.1f fps, frame gen off", fps);
 	else
 	{
-		const auto pct = [](std::vector<double> &v, double p) { std::sort(v.begin(), v.end()); return v[size_t(p * double(v.size() - 1))]; };
 		INFO("base %.1f fps | first->second median %.2f p99 %.2f ms | second->first median %.2f p99 %.2f ms | gpu wait %.2f ms",
 			fps, pct(a, .5), pct(a, .99), pct(b, .5), pct(b, .99), gpu);
 		if (g_counts.frames > 0)
@@ -177,10 +192,10 @@ void write_csv(std::vector<Sample> &s)
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, file.c_str(), L"w") == 0)
 	{
-		fprintf(f, "gpu_wait_ms,first_ms,second_ms,wait_overshoot_ms,second_present_ms\n");
+		fprintf(f, "gpu_wait_ms,first_ms,second_ms,wait_overshoot_ms,second_present_ms,age_ms\n");
 		const double t0 = s.front().first;
 		for (const Sample &x : s)
-			fprintf(f, "%.4f,%.4f,%.4f,%.4f,%.4f\n", x.gpu_wait, x.first - t0, x.second != 0 ? x.second - t0 : -1.0, x.start - x.due, x.second - x.start);
+			fprintf(f, "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n", x.gpu_wait, x.first - t0, x.second != 0 ? x.second - t0 : -1.0, x.start - x.due, x.second - x.start, x.age);
 		fclose(f);
 		INFO("CSV written (%zu frames)", s.size());
 	}
@@ -440,6 +455,7 @@ void stop_worker()
 // image keeps its time.
 void settle(Job &job, bool hurry)
 {
+	const double entered = now_ms();
 	const double deadline = job.first + job.period + 0.5 - g_work;
 	for (int k; (k = job.next) < job.count;)
 		if (job.take(k))
@@ -461,7 +477,10 @@ void settle(Job &job, bool hurry)
 			job.lock->Enter(), job.lock->Leave(); // the worker is at it: wait until it lets go
 	g_waiting = false;
 	if (hurry)
+	{
 		g_settled = now_ms();
+		g_blocked = g_blocked + (g_settled - entered);
+	}
 }
 
 // The game is about to use this resource. Back buffer? Then the second image has to go first.
@@ -676,19 +695,26 @@ void on_reshade_present(rs::effect_runtime *runtime)
 		update_label(st, device.Get(), back.Get());
 		draw_label(context.Get(), back.Get(), st.label.Get());
 	}
+	if (st.resumed != 0)
+	{
+		const double busy = now_ms() - st.resumed - g_blocked.exchange(0);
+		if (busy < 100.0) // not a loading hitch
+		{
+			st.busy_dev = st.busy == 0 ? busy * 0.25 : st.busy_dev * 0.9 + std::abs(busy - st.busy) * 0.1;
+			st.busy = st.busy == 0 ? busy : st.busy * 0.9 + busy * 0.1;
+		}
+	}
+	// Low latency learns from its misses: a frame that comes after its slot makes the next ones start a millisecond
+	// earlier; frames on time win it back slowly. The guess from busy is only the starting point.
+	if (g_low_latency && st.first != 0 && target > 0)
+		st.back_off = now_ms() > st.first + target + 0.25 ? (std::min)(st.back_off + 1.0, target) : (std::max)(st.back_off - 0.05, 0.0);
 	if (st.first != 0)
 		wait_until((std::min)(st.first + target, now_ms() + 50.0));
 }
 
-// Runs after the game's Present. No ReShade lock is held here, so waiting is safe.
-void on_finish_present(rs::command_queue *, rs::swapchain *swapchain)
+// After the game's Present: the images that follow the first one.
+void after_present(State &st)
 {
-	const auto it = g_states.find(swapchain);
-	if (it == g_states.end() || !it->second.in_frame)
-		return;
-	State &st = it->second;
-	st.in_frame = false;
-
 	const double first = now_ms(), last = first - st.first;
 	const double target = g_base_fps > 0 ? 1000.0 / double(g_base_fps) : 0;
 	if (st.first != 0 && last < 100.0) // ignore loading hitches
@@ -697,7 +723,7 @@ void on_finish_present(rs::command_queue *, rs::swapchain *swapchain)
 		st.fg.reset();
 	st.first = first;
 
-	st.sample = { st.gpu_wait, first, 0, 0, 0 };
+	st.sample = { st.gpu_wait, first, 0, 0, 0, st.resumed != 0 ? first - st.resumed : 0 };
 	st.has_sample = true;
 	if (!st.pending)
 		return;
@@ -740,6 +766,23 @@ void on_finish_present(rs::command_queue *, rs::swapchain *swapchain)
 	SetEvent(g_wake);
 }
 
+// Runs after the game's Present. No ReShade lock is held here, so waiting is safe.
+void on_finish_present(rs::command_queue *, rs::swapchain *swapchain)
+{
+	const auto it = g_states.find(swapchain);
+	if (it == g_states.end() || !it->second.in_frame)
+		return;
+	State &st = it->second;
+	st.in_frame = false;
+	after_present(st);
+	// Low latency: let the game start its next frame so late that it just makes its slot. A safety margin of twice the
+	// usual variation plus a millisecond; if a frame still runs late it is merely as late as without this.
+	const double target = g_base_fps > 0 ? 1000.0 / double(g_base_fps) : 0;
+	if (g_low_latency && target > 0 && st.busy > 0)
+		wait_until((std::min)(st.first + target - st.busy - 2 * st.busy_dev - 1.0 - st.back_off, now_ms() + target));
+	st.resumed = now_ms();
+}
+
 } // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
@@ -759,6 +802,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 		reshade::get_config_value(nullptr, "DX9FG", "AutoRecord", g_auto_record);
 		reshade::get_config_value(nullptr, "DX9FG", "Multiplier", g_parts);
 		reshade::get_config_value(nullptr, "DX9FG", "Overlay", g_overlay);
+		reshade::get_config_value(nullptr, "DX9FG", "LowLatency", g_low_latency);
 		g_parts = (std::min)((std::max)(g_parts, 2u), 4u);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyToggle", g_key_toggle);
 		reshade::get_config_value(nullptr, "DX9FG", "KeyMarker", g_key_marker);

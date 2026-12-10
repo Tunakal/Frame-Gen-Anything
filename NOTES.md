@@ -16,7 +16,7 @@ dgVoodoo 2.87.6 (official GitHub release, SHA-256 checked) is in `run/dgvoodoo`.
 - In `dgVoodoo.conf`: `PresentationModel = flip_discard`
 
 ## Settings: ReShade.ini, [DX9FG]
-`Enabled`, `Interpolate` (0 = only repeat frames), `BaseFps` (60; 0 = no cap), `Multiplier` (2, 3 or 4), `Overlay` (label in the game: 0 never, 1 a few seconds at start and after the on/off key, 2 always), `Marker`, `Buffers` (3), `FrameLatency` (0 = leave), `AutoRecord` (tests)
+`Enabled`, `Interpolate` (0 = only repeat frames), `BaseFps` (60; 0 = no cap), `Multiplier` (2, 3 or 4), `LowLatency` (1 default: wait before the frame instead of after it), `Overlay` (label in the game: 0 never, 1 a few seconds at start and after the on/off key, 2 always), `Marker`, `Buffers` (3), `FrameLatency` (0 = leave), `AutoRecord` (tests)
 Keys, as Windows virtual-key codes (decimal): `KeyToggle` (F9 = 120, on/off), `KeyMarker` (F10 = 121, pacing marker, flashes), `KeyWorker` (F8), `KeyRecord` (F11, record CSV), `KeyImages` (F7, save previous/generated/newest image). A test key equal to KeyToggle or KeyMarker is switched off. The launcher sets Multiplier, BaseFps, KeyToggle and KeyMarker.
 
 ## 3x and 4x (2026-12-09)
@@ -117,3 +117,8 @@ Guessing the API: imports of the program, else of DLLs beside it, else names in 
 - src/label.h: a 5x7 pixel font drawn on the CPU into a small texture in the back buffer's format, copied into every image after it was made (top right), so it never enters the interpolation. New texture only when the text changes, at most twice a second.
 - The launcher suggests multiplier and base fps from the main screen's refresh rate: parts = clamp(Hz / 55, 2, 4), base = floor(Hz / parts). A first install gets it on its own.
 - Updates: GitHub API releases/latest; the .exe asset is checked against the release's sha256 digest, then the running exe is renamed to .old, the new one copied in and started. The .old goes at the next start (retried for 10 s while the old one closes).
+
+## Low latency (2026-12-10)
+- With a frame limit the game used to finish its frame early and then wait for its slot before Present, so the picture was old when shown. Now the wait is after Present (finish_present): the game starts as late as it can and still makes its slot. Same idea as NVIDIA Reflex (documented by NVIDIA; not taken from their code), works on any GPU.
+- Start time = slot - busy - 2 x variation - 1 ms - back_off. busy = from the game going on to our reshade_present, minus the time it waited in settle for our images. back_off grows by 1 ms after every frame that missed its slot and shrinks by 0.05 ms per frame on time; without it 3x lost 5 fps when the game touches its back buffer early.
+- Measured with tests/d3d9_test (frame age = game starts the frame -> its first image; base fps unchanged in all cases): frame gen off 60 fps 16.9 -> 4.5 ms; 2x 60 fps (10 ms CPU) 16.7 -> 13.1; 3x 50 fps 20.0 -> 14.6; 4x 40 fps 25.0 -> 20.5. The test program touches its back buffer at once, which limits 3x/4x; a game that does so near Present (dgVoodoo D3D9) gains more. Not yet measured in a real game.

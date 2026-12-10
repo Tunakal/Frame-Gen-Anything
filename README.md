@@ -30,6 +30,9 @@ After installing, turn off vsync and the frame limit in the game's options.
 Frame generation can be 2x, 3x or 4x (one, two or three made frames per real one); choose it in the launcher. Keep base frame rate x multiplier at or below your screen's refresh rate.
 Interpolation also adds delay: about 10 ms at 60 fps 2x, about 14 ms at 60 fps 4x, about 18 ms at 30 fps 2x.
 
+## Low latency
+With a frame limit, InBetween lets the game start each frame as late as it can and still make its slot, so what you see is fresher (the idea behind NVIDIA Reflex, on any GPU). On by default; off on the game's page in the launcher.
+
 ## In the game
 A small label at the top right says whether frame generation is on, the multiplier and the frame rate. It shows for a few seconds at start and when you press the on/off key; the launcher can keep it on.
 

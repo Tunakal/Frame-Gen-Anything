@@ -571,6 +571,7 @@ namespace InBetween
             var was = filling;
             filling = true; // we set it, not the player
             OverlaySwitch.IsChecked = Current != null && Installer.GetSetting(Current.Exe, "Overlay") == "2";
+            LatencySwitch.IsChecked = Current != null && Installer.GetSetting(Current.Exe, "LowLatency") != "0";
             filling = was;
         }
 
@@ -604,6 +605,13 @@ namespace InBetween
                 Say(T.Get("suggested", parts, rate, parts * rate), "Good");
             }
             catch (UserException x) { Say(x.Message, "Bad"); }
+        }
+
+        void OnLatency(object sender, RoutedEventArgs e)
+        {
+            if (filling || Current == null) return;
+            try { Installer.SetSetting(Current.Exe, "LowLatency", LatencySwitch.IsChecked == true ? "1" : "0"); Say(T.Get("saved"), "Good"); }
+            catch (UserException x) { Say(x.Message, "Bad"); filling = true; LatencySwitch.IsChecked = !LatencySwitch.IsChecked; filling = false; }
         }
 
         void OnOverlay(object sender, RoutedEventArgs e)

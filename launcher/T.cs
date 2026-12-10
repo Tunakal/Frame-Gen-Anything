@@ -119,6 +119,8 @@ namespace InBetween
             ["keysNote"] = new[] { "Turn off vsync and the frame limit in the game's options. Use it in single player only.", "Oyun ayarlarından vsync'i ve FPS sınırını kapat. Yalnızca tek oyunculu oyunlarda kullan." },
             ["suggest"] = new[] { "Set for my screen ({0}x, {1} fps)", "Ekranıma göre ayarla ({0}x, {1} fps)" },
             ["suggested"] = new[] { "Set for your screen: {0}x, {1} fps base, {2} fps on the screen.", "Ekranına göre ayarlandı: {0}x, {1} fps taban, ekrana {2} fps." },
+            ["latency"] = new[] { "Low latency", "Düşük gecikme" },
+            ["latencyNote"] = new[] { "The game starts each frame as late as it can and still makes its slot, so what you see is fresher (like NVIDIA Reflex, on any GPU). Turn it off if the game stutters.", "Oyun her kareye, zamanına yetişecek en geç anda başlar; ekrandaki görüntü daha tazedir (NVIDIA Reflex gibi, her ekran kartında). Oyun takılırsa kapat." },
             ["overlay"] = new[] { "Always show the label in the game", "Oyunda göstergeyi hep göster" },
             ["overlayNote"] = new[] { "Top right: on or off, multiplier and frame rate. Otherwise it shows for a few seconds at start and when you press the on/off key.", "Sağ üstte: açık/kapalı, çarpan ve kare hızı. Kapalıyken yalnızca açılışta ve aç/kapat tuşuna basınca birkaç saniye görünür." },
             ["checkUpdates"] = new[] { "Check for updates", "Güncellemeleri denetle" },
