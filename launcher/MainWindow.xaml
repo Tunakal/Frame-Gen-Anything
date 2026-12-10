@@ -78,6 +78,23 @@
           <!-- Home: the games, then what happened -->
           <ScrollViewer x:Name="PageHome" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="28,4,22,28">
+              <!-- Low latency for every installed game -->
+              <Border Style="{StaticResource Panel}" Padding="20,16" Margin="0,0,0,24">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" x:Name="HomeLatency" Style="{StaticResource Switch}" Checked="OnHomeLatency" Unchecked="OnHomeLatency" AutomationProperties.Name="{DynamicResource t.latency}"/>
+                  <Grid Width="46" Height="46" Margin="0,0,16,0" VerticalAlignment="Center">
+                    <Ellipse Fill="{DynamicResource AccentSoft}"/>
+                    <TextBlock Text="&#xE916;" Style="{StaticResource Icon}" FontSize="20" Foreground="{DynamicResource Accent}"/>
+                  </Grid>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="{DynamicResource t.latency}" FontSize="16" FontWeight="SemiBold"/>
+                      <Border x:Name="HomeLatencyPill" CornerRadius="9" Padding="9,2" Margin="12,0,0,0" BorderThickness="1" VerticalAlignment="Center"><TextBlock x:Name="HomeLatencyState" FontSize="12" FontWeight="SemiBold"/></Border>
+                    </StackPanel>
+                    <TextBlock Text="{DynamicResource t.homeLatencyNote}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
               <DockPanel Margin="2,0,0,14">
                 <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="{DynamicResource t.viewAll}" Click="OnViewAll" Padding="12,7"/>
                 <TextBlock Text="{DynamicResource t.yourGames}" Style="{StaticResource H1}" Margin="0,0,10,0"/>

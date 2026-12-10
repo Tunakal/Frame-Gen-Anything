@@ -267,6 +267,7 @@ namespace InBetween
             var mine = cards.Where(Usable).OrderByDescending(c => c.State == State.Installed).ToList(); // installed first, then what can be installed
             Recent.ItemsSource = mine;
             RecentCount.Text = mine.Count.ToString();
+            ShowHomeLatency();
         }
 
         void OnFilter(object sender, EventArgs e) { if (!filling) Filter(); }
@@ -533,6 +534,7 @@ namespace InBetween
             if (await Work(() =>
             {
                 Installer.Install(t, api.Api);
+                if (fresh) Installer.SetSetting(t.Exe, "LowLatency", Settings.On("LowLatency", true) ? "1" : "0"); // as on the home page
                 if (fresh && parts > 0) // a first install starts with what suits the screen
                 {
                     Installer.SetSetting(t.Exe, "Multiplier", parts.ToString());
@@ -607,10 +609,45 @@ namespace InBetween
             catch (UserException x) { Say(x.Message, "Bad"); }
         }
 
+        // ---------------------------------------------------------------- low latency on the home page
+        IEnumerable<Target> InstalledTargets() => cards.Where(c => c.State == State.Installed).SelectMany(c => c.Targets.Where(t => Installer.IsInstalled(t.Exe)).Take(1));
+
+        void ShowHomeLatency()
+        {
+            var all = InstalledTargets().ToList();
+            var on = all.Count(t => Installer.GetSetting(t.Exe, "LowLatency") != "0");
+            var was = filling;
+            filling = true;
+            HomeLatency.IsChecked = Settings.On("LowLatency", true);
+            filling = was;
+            HomeLatencyState.Text = all.Count == 0 ? T.Get("latencyNone") : T.Get("latencyOn", on, all.Count);
+            var color = all.Count > 0 && on == all.Count ? "Good" : on > 0 ? "Warn" : "Muted";
+            HomeLatencyState.SetResourceReference(TextBlock.ForegroundProperty, color);
+            HomeLatencyPill.SetResourceReference(Border.BorderBrushProperty, color);
+        }
+
+        async void OnHomeLatency(object sender, RoutedEventArgs e)
+        {
+            if (filling || busy) return;
+            var on = HomeLatency.IsChecked == true;
+            Settings.Set("LowLatency", on);
+            var all = InstalledTargets().ToList();
+            var skipped = await Task.Run(() =>
+            {
+                var left = new List<string>();
+                foreach (var t in all)
+                    try { Installer.SetSetting(t.Exe, "LowLatency", on ? "1" : "0"); }
+                    catch (UserException) { left.Add(Path.GetFileName(t.Exe)); }
+                return left;
+            });
+            Note(T.Get("latencyAll", T.Get("latencyWord").Split('|')[on ? 0 : 1], all.Count - skipped.Count) + (skipped.Count > 0 ? T.Get("latencySkipped", string.Join(", ", skipped)) : ""));
+            ShowHomeLatency();
+        }
+
         void OnLatency(object sender, RoutedEventArgs e)
         {
             if (filling || Current == null) return;
-            try { Installer.SetSetting(Current.Exe, "LowLatency", LatencySwitch.IsChecked == true ? "1" : "0"); Say(T.Get("saved"), "Good"); }
+            try { Installer.SetSetting(Current.Exe, "LowLatency", LatencySwitch.IsChecked == true ? "1" : "0"); Say(T.Get("saved"), "Good"); ShowHomeLatency(); }
             catch (UserException x) { Say(x.Message, "Bad"); filling = true; LatencySwitch.IsChecked = !LatencySwitch.IsChecked; filling = false; }
         }
 
